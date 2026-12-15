@@ -145,22 +145,38 @@ function loadSavedGame() {
         if (!data.stats) data.stats = { handsPlayed: 0, rerollsUsed: 0, rerollsThisHand: 0, bestHandScore: 0, totalNeaEarned: 0 };
         if (data.stats.rerollsThisHand === undefined) data.stats.rerollsThisHand = 0;
         if (!data.shop) data.shop = { rerollCost: GAME_CONFIG.BASE_SHOP_REROLL_COST, relics: [], upgrades: [] };
+        if (!Array.isArray(data.shop.relics)) data.shop.relics = [];
+        if (!Array.isArray(data.shop.upgrades)) data.shop.upgrades = [];
+        if (data.shop.rerollCost === undefined) data.shop.rerollCost = GAME_CONFIG.BASE_SHOP_REROLL_COST;
         if (!data.handPlayCounts) data.handPlayCounts = {};
         if (!data.playedHandsThisBlind) data.playedHandsThisBlind = [];
         if (!Array.isArray(data.tarots)) data.tarots = [];
         if (data.tarotMultBonusThisHand === undefined) data.tarotMultBonusThisHand = 0;
+        if (!Array.isArray(data.relics)) data.relics = [];
+        data.relics.forEach(r => { if (r && !r.state) r.state = {}; });
+        data.dice.forEach(d => {
+            if (!d) return;
+            if (!Array.isArray(d.faces) || !d.faces.length) d.faces = [1, 2, 3, 4, 5, 6];
+            if (!Array.isArray(d.enhancements) || d.enhancements.length !== d.faces.length) {
+                d.enhancements = d.faces.map(() => null);
+            }
+            if (typeof d.currentFaceIndex !== 'number' || d.currentFaceIndex < 0 || d.currentFaceIndex >= d.faces.length) {
+                d.currentFaceIndex = 0;
+            }
+            if (d.held === undefined) d.held = false;
+            if (d.lockedDebuff === undefined) d.lockedDebuff = false;
+            if (d.sides === undefined) d.sides = d.faces.length;
+        });
         // 錨の刻印は廃止。旧セーブに残っていれば取り除く
-        if (Array.isArray(data.dice)) {
-            data.dice.forEach(d => {
-                if (d && d.passiveDie === 'anchor') d.passiveDie = null;
-                if (d && d.specialDie === 'serene' && Array.isArray(d.faces) && d.faces.length === 6) {
-                    d.faces = Array.from({ length: 100 }, (_, i) => i + 1);
-                    d.enhancements = Array.from({ length: 100 }, () => null);
-                    if (d.currentFaceIndex >= 100) d.currentFaceIndex = 0;
-                    d.sides = 100;
-                }
-            });
-        }
+        data.dice.forEach(d => {
+            if (d && d.passiveDie === 'anchor') d.passiveDie = null;
+            if (d && d.specialDie === 'serene' && Array.isArray(d.faces) && d.faces.length === 6) {
+                d.faces = Array.from({ length: 100 }, (_, i) => i + 1);
+                d.enhancements = Array.from({ length: 100 }, () => null);
+                if (d.currentFaceIndex >= 100) d.currentFaceIndex = 0;
+                d.sides = 100;
+            }
+        });
         if (!data.deckId) data.deckId = 'standard';
         if (!data.deckName) {
             const d = STARTING_DECKS.find(x => x.id === data.deckId) || STARTING_DECKS[0];
@@ -168,7 +184,23 @@ function loadSavedGame() {
         }
         if (data.deckHandDelta === undefined) data.deckHandDelta = 0;
         if (data.deckRerollDelta === undefined) data.deckRerollDelta = 0;
+        if (!data.levelId) data.levelId = 'level1';
+        if (!data.levelName) data.levelName = getLevelById(data.levelId).name;
+        if (data.levelNum === undefined) data.levelNum = getLevelById(data.levelId).level;
         if (!data.runId) data.runId = `run_${Date.now()}`;
+        if (data.ante === undefined) data.ante = 1;
+        if (data.blindIndex === undefined) data.blindIndex = 0;
+        if (data.phase === undefined) data.phase = 'play';
+        if (data.nea === undefined) data.nea = 4;
+        if (data.roundScore === undefined) data.roundScore = 0;
+        if (data.targetScore === undefined) data.targetScore = 100;
+        if (data.maxHands === undefined) data.maxHands = GAME_CONFIG.HANDS_PER_BLIND;
+        if (data.handsRemaining === undefined) data.handsRemaining = data.maxHands;
+        if (data.maxRerolls === undefined) data.maxRerolls = GAME_CONFIG.REROLLS_PER_BLIND;
+        if (data.rerollsRemaining === undefined) data.rerollsRemaining = data.maxRerolls;
+        if (data.hasRolledThisHand === undefined) data.hasRolledThisHand = false;
+        if (data.isEndless === undefined) data.isEndless = false;
+        if (data.currentBoss === undefined) data.currentBoss = null;
         return data;
     } catch (e) {
         return null;
@@ -1013,6 +1045,23 @@ function moveRelic(fromIndex, toIndex) {
 function setupDragReorder(containerEl, itemSelector, onMove) {
     if (!containerEl) return;
     let dragIndex = -1;
+    let pressTimer = null;
+    let pressedEl = null;
+    let pressedIndex = -1;
+    let pointerIsDown = false;
+    let touchDragActive = false;
+
+    const clearOver = () => containerEl.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+    const finishTouchDrag = () => {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+        if (pressedEl) pressedEl.classList.remove('dragging');
+        clearOver();
+        pressedEl = null;
+        pressedIndex = -1;
+        pointerIsDown = false;
+        touchDragActive = false;
+        dragIndex = -1;
+    };
 
     containerEl.querySelectorAll(itemSelector).forEach((el) => {
         el.setAttribute('draggable', 'true');
@@ -1028,12 +1077,12 @@ function setupDragReorder(containerEl, itemSelector, onMove) {
         });
         el.addEventListener('dragend', () => {
             el.classList.remove('dragging');
-            containerEl.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+            clearOver();
             dragIndex = -1;
         });
         el.addEventListener('dragover', (e) => {
             e.preventDefault();
-            containerEl.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+            clearOver();
             el.classList.add('drag-over');
         });
         el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
@@ -1052,6 +1101,50 @@ function setupDragReorder(containerEl, itemSelector, onMove) {
             }
             dragIndex = -1;
         });
+
+        // タッチ／ペンでも並び替えられるように長押しドラッグを実装する。
+        // 通常タップ（HOLD切り替え）は従来通り。長押しした時だけドラッグ状態にする。
+        el.style.touchAction = 'pan-y';
+        el.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse') return;
+            const idx = Number(el.dataset.reorderIndex);
+            if (!Number.isInteger(idx)) return;
+            pointerIsDown = true;
+            pressedEl = el;
+            pressedIndex = idx;
+            if (pressTimer) clearTimeout(pressTimer);
+            pressTimer = setTimeout(() => {
+                if (!pointerIsDown || !pressedEl) return;
+                touchDragActive = true;
+                dragIndex = pressedIndex;
+                pressedEl.classList.add('dragging');
+                try { el.setPointerCapture(e.pointerId); } catch (err) {}
+                if (navigator.vibrate) navigator.vibrate(12);
+            }, 180);
+        });
+        el.addEventListener('pointermove', (e) => {
+            if (!touchDragActive || dragIndex < 0) return;
+            e.preventDefault();
+            clearOver();
+            const target = document.elementFromPoint(e.clientX, e.clientY);
+            const holder = target ? target.closest(itemSelector) : null;
+            if (holder && containerEl.contains(holder)) holder.classList.add('drag-over');
+        });
+        el.addEventListener('pointerup', (e) => {
+            if (!touchDragActive) {
+                finishTouchDrag();
+                return;
+            }
+            const target = document.elementFromPoint(e.clientX, e.clientY);
+            const holder = target ? target.closest(itemSelector) : null;
+            const toIndex = holder ? Number(holder.dataset.reorderIndex) : -1;
+            const fromIndex = dragIndex;
+            finishTouchDrag();
+            if (fromIndex >= 0 && Number.isInteger(toIndex) && fromIndex !== toIndex) {
+                onMove(fromIndex, toIndex);
+            }
+        });
+        el.addEventListener('pointercancel', finishTouchDrag);
     });
 }
 
