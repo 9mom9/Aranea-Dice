@@ -13,7 +13,7 @@ const ENHANCEMENT_PRIORITY = {
 /**
  * 目標スコアを算出（アンティ1〜8およびエンドレスモード対応）
  */
-function getTargetScore(ante, blindIndex, bossObj) {
+function getTargetScore(ante, blindIndex, bossObj, levelId) {
     let base = 100;
     if (ANTE_TARGETS[ante]) {
         base = ANTE_TARGETS[ante][blindIndex];
@@ -21,6 +21,11 @@ function getTargetScore(ante, blindIndex, bossObj) {
         const ante8Base = ANTE_TARGETS[8][blindIndex];
         const raw = ante8Base * Math.pow(4.2, ante - 8);
         base = roundToNiceNumber(raw);
+    }
+
+    const levelDef = GAME_LEVELS.find(l => l.id === levelId) || GAME_LEVELS[0];
+    if (levelDef && levelDef.targetMult && levelDef.targetMult !== 1) {
+        base = roundToNiceNumber(base * levelDef.targetMult);
     }
 
     if (blindIndex === 2 && bossObj && bossObj.targetMult) {
@@ -61,7 +66,10 @@ function getDieInfo(die, index) {
 }
 
 /**
- * 全12役を優先順位（1〜12）に従って判定し、関与する有効ダイスのインデックス配列とサイズ補正情報を返す
+ * 全21役を優先順位（強い順）に従って判定し、関与する有効ダイスのインデックス配列とサイズ補正情報を返す
+ * 「メニー○○ダイス」は同数字N組のまとまり（例: メニーフォー = 4個揃い2組以上）。
+ * 単体の○○ダイス（ちょうどK個のグループ）とは別役として区別する。
+ * 6個以上が2組以上なら最上位の「メニーメニーダイス」。シックスダイス系は廃止。
  */
 function evaluateHand(diceList) {
     const infos = diceList.map((d, idx) => getDieInfo(d, idx));
@@ -79,6 +87,18 @@ function evaluateHand(diceList) {
     // 降順の値リスト
     const valuesDesc = Array.from(byValue.keys()).sort((a, b) => b - a);
     const valuesAsc = [...valuesDesc].reverse();
+
+    // --- 多面ダイス向けの補助判定（共通） ---
+    const straights = findAllConsecutiveSequences(valuesAsc);
+    const dieSides = (info) => info.die.faces.length;
+    const isAtMaxFace = (info) => info.value === dieSides(info);
+    const isOdd = (info) => info.value % 2 !== 0;
+    const isEven = (info) => info.value % 2 === 0;
+
+    // 値ごとの個数でグループを分類するためのヘルパー
+    const groupsAtLeast = (n) => valuesDesc.filter(v => byValue.get(v).length >= n);
+    const groupsExactly = (n) => valuesDesc.filter(v => byValue.get(v).length === n);
+    const takeTop = (vals, count) => vals.flatMap(v => byValue.get(v).slice(0, count).map(x => x.index));
 
     const makeResult = (handId, contributingIndices, sizeCount = 0) => {
         const handDef = HAND_TYPES.find(h => h.id === handId);
@@ -98,7 +118,22 @@ function evaluateHand(diceList) {
         };
     };
 
-    // 1. メニーカード: 同じ数字 6個（N=6）以上
+    // 0. メニーメニーダイス: 同じ数字6個以上が2組以上（最上位）
+    const sixPlusGroups = groupsAtLeast(6);
+    if (sixPlusGroups.length >= 2) {
+        return makeResult('many_many_of_a_kind', takeTop(sixPlusGroups, 6), sixPlusGroups.length);
+    }
+
+    // 0.5 グランドストレート: 8個（N=8）以上の連続数字（多面ダイスで狙う役）
+    const bestGrandStraight = straights
+        .filter(seq => seq.length >= 8)
+        .sort((a, b) => (b.length - a.length) || (b[b.length - 1] - a[a.length - 1]))[0];
+    if (bestGrandStraight) {
+        const indices = bestGrandStraight.map(v => byValue.get(v)[0].index);
+        return makeResult('grand_straight', indices, bestGrandStraight.length);
+    }
+
+    // 1. メニーダイス: 同じ数字 6個（N=6）以上の最大グループ（シックスダイス単体とは別カテゴリ）
     let bestManyKind = null;
     for (const val of valuesDesc) {
         const arr = byValue.get(val);
@@ -112,7 +147,13 @@ function evaluateHand(diceList) {
         return makeResult('many_of_a_kind', bestManyKind.indices, bestManyKind.length);
     }
 
-    // 2. ファイブカード: 同じ数字 5個
+    // 2. メニーファイブダイス: 5個揃い 2組（N=2）以上（単体のファイブダイスとは別）
+    const fiveGroups = groupsAtLeast(5);
+    if (fiveGroups.length >= 2) {
+        return makeResult('many_five_of_a_kind', takeTop(fiveGroups, 5), fiveGroups.length);
+    }
+
+    // 2.5 ファイブダイス: 同じ数字ちょうど5個（メニーファイブダイスとは別）
     for (const val of valuesDesc) {
         const arr = byValue.get(val);
         if (arr.length === 5) {
@@ -120,18 +161,13 @@ function evaluateHand(diceList) {
         }
     }
 
-    // 3. メニースリーカード: 3個揃い 2組（N=2）以上
-    const threeGroups = valuesDesc.filter(v => byValue.get(v).length >= 3);
-    if (threeGroups.length >= 2) {
-        const indices = [];
-        for (const val of threeGroups) {
-            indices.push(...byValue.get(val).slice(0, 3).map(x => x.index));
-        }
-        return makeResult('many_three_of_a_kind', indices, threeGroups.length);
+    // 3. メニーフォーダイス: 4個揃い 2組（N=2）以上（単体のフォーダイスとは別）
+    const fourGroups = groupsAtLeast(4);
+    if (fourGroups.length >= 2) {
+        return makeResult('many_four_of_a_kind', takeTop(fourGroups, 4), fourGroups.length);
     }
 
     // 4. ロングストレート: 6個（N=6）以上の連続数字
-    const straights = findAllConsecutiveSequences(valuesAsc);
     const bestLongStraight = straights
         .filter(seq => seq.length >= 6)
         .sort((a, b) => (b.length - a.length) || (b[b.length - 1] - a[a.length - 1]))[0];
@@ -140,7 +176,33 @@ function evaluateHand(diceList) {
         return makeResult('long_straight', indices, bestLongStraight.length);
     }
 
-    // 5. フォーカード: 同じ数字 4個
+    // 4.5 メニースリーダイス: 3個揃い 2組（N=2）以上（単体のスリーダイスとは別）
+    const threeGroups = groupsAtLeast(3);
+    if (threeGroups.length >= 2) {
+        const indices = [];
+        for (const val of threeGroups) {
+            indices.push(...byValue.get(val).slice(0, 3).map(x => x.index));
+        }
+        return makeResult('many_three_of_a_kind', indices, threeGroups.length);
+    }
+
+    // 4.6 ロイヤルツインズ: 12面以上のダイスで最大面が2個以上揃う
+    const royalInfos = infos.filter(info => dieSides(info) >= 12 && isAtMaxFace(info));
+    if (royalInfos.length >= 2) {
+        const grouped = new Map();
+        for (const info of royalInfos) {
+            if (!grouped.has(info.value)) grouped.set(info.value, []);
+            grouped.get(info.value).push(info);
+        }
+        const bestRoyal = Array.from(grouped.entries())
+            .filter(([, arr]) => arr.length >= 2)
+            .sort((a, b) => (b[1].length - a[1].length) || (b[0] - a[0]))[0];
+        if (bestRoyal) {
+            return makeResult('royal_twins', bestRoyal[1].map(x => x.index));
+        }
+    }
+
+    // 5. フォーダイス: 同じ数字 4個
     for (const val of valuesDesc) {
         const arr = byValue.get(val);
         if (arr.length === 4) {
@@ -181,7 +243,15 @@ function evaluateHand(diceList) {
         return makeResult('straight', indices);
     }
 
-    // 9. スリーカード: 同じ数字 3個
+    // 8.5 オールオッド / オールイーブン: ダイス5個以上が全て奇数 / 全て偶数
+    if (infos.length >= 5 && infos.every(isOdd)) {
+        return makeResult('all_odd', infos.map(x => x.index));
+    }
+    if (infos.length >= 5 && infos.every(isEven)) {
+        return makeResult('all_even', infos.map(x => x.index));
+    }
+
+    // 9. スリーダイス: 同じ数字 3個
     if (threeGroups.length === 1) {
         const indices = byValue.get(threeGroups[0]).slice(0, 3).map(x => x.index);
         return makeResult('three_of_a_kind', indices);
@@ -202,8 +272,22 @@ function evaluateHand(diceList) {
         return makeResult('one_pair', indices);
     }
 
-    // 12. ハイカード: 役なし（最大出目1個のみ加算）
+    // ここまで来た時点で、通常役（ペア・ストレート・オール等）は何も成立していない。
+    // 隠し役シックスセブン: 6と7がちょうど1個ずつある場合だけ成立する。
+    // 6か7が2個以上ある場合は成立しない。ほかのダイスがあってもよい。
+    const sixGroup = byValue.get(6) || [];
+    const sevenGroup = byValue.get(7) || [];
+    if (sixGroup.length === 1 && sevenGroup.length === 1) {
+        return makeResult('six_seven', [sixGroup[0].index, sevenGroup[0].index]);
+    }
+
+    // 11.5 ハイロール: 役なしだが10以上の出目がある（最大出目1個のみ加算）
     const sortedByVal = [...infos].sort((a, b) => (b.value - a.value) || (b.priority - a.priority));
+    if (sortedByVal[0].value >= 10) {
+        return makeResult('high_roll', [sortedByVal[0].index]);
+    }
+
+    // 12. ハイダイス: 役なし（最大出目1個のみ加算）
     return makeResult('high_card', [sortedByVal[0].index]);
 }
 
@@ -227,15 +311,140 @@ function findAllConsecutiveSequences(sortedAsc) {
 }
 
 /**
- * ダイスがボス効果等でデバフされているかチェック
+ * 現在場に出ているダイス（静寂ダイスを除く）のうち、最も多く出ている目を返す。
+ * 静寂ダイス自身はコピー元として扱わない。複数いる場合も同じ最多目へ寄る。
+ * 同数の場合は「ホールド中の個数 → 面強化の優先度 → 大きい目」の順で選ぶ。
  */
-function isDieDebuffed(die, bossObj) {
+function getMostFrequentFaceValue(diceList) {
+    const counts = new Map();
+    const heldCounts = new Map();
+    const bestPriorityByValue = new Map();
+
+    diceList.forEach((die, idx) => {
+        if (die.specialDie === 'serene') return;
+        const info = getDieInfo(die, idx);
+        counts.set(info.value, (counts.get(info.value) || 0) + 1);
+        if (die.held) heldCounts.set(info.value, (heldCounts.get(info.value) || 0) + 1);
+        const prev = bestPriorityByValue.get(info.value);
+        if (prev === undefined || info.priority > prev) bestPriorityByValue.set(info.value, info.priority);
+    });
+
+    let best = null;
+    for (const [value, count] of counts.entries()) {
+        const candidate = {
+            value,
+            count,
+            heldCount: heldCounts.get(value) || 0,
+            priority: bestPriorityByValue.get(value) || 0
+        };
+        if (!best
+            || candidate.count > best.count
+            || (candidate.count === best.count && candidate.heldCount > best.heldCount)
+            || (candidate.count === best.count && candidate.heldCount === best.heldCount && candidate.priority > best.priority)
+            || (candidate.count === best.count && candidate.heldCount === best.heldCount && candidate.priority === best.priority && candidate.value > best.value)) {
+            best = candidate;
+        }
+    }
+    return best ? best.value : null;
+}
+
+/**
+ * 指定ダイスの中で、指定した目を持つ面のインデックスを返す。
+ * 同じ目が複数面ある場合は、面強化の優先度が最も高い面を選ぶ。なければ -1。
+ */
+function findFaceIndexForValue(die, value) {
+    let bestIndex = -1;
+    let bestPriority = -Infinity;
+    die.faces.forEach((faceValue, faceIndex) => {
+        if (faceValue !== value) return;
+        const enh = die.enhancements[faceIndex] || 'none';
+        const priority = ENHANCEMENT_PRIORITY[enh] || 0;
+        if (priority > bestPriority) {
+            bestPriority = priority;
+            bestIndex = faceIndex;
+        }
+    });
+    return bestIndex;
+}
+
+/**
+ * 静寂ダイスがロール時に寄る先の面インデックスを選ぶ。
+ * 場で一番多い目に書き換える。静寂ダイスは100面のため、通常は場の目をすべてコピーできる。
+ * 寄れる目がダイスに無い場合は -1（呼び出し側で通常ロール）。
+ */
+function chooseSereneCopiedFaceIndex(diceList, sereneIndex) {
+    const sereneDie = diceList[sereneIndex];
+    if (!sereneDie) return -1;
+    const targetValue = getMostFrequentFaceValue(diceList);
+    if (targetValue === null) return -1;
+    return findFaceIndexForValue(sereneDie, targetValue);
+}
+
+/**
+ * 配列内での位置を返すヘルパー群（並び替え可能なダイス・レリック用）
+ */
+function getDieNeighborIndices(diceList, idx) {
+    const total = diceList.length;
+    return {
+        total,
+        leftIndex: idx > 0 ? idx - 1 : -1,
+        rightIndex: idx < total - 1 ? idx + 1 : -1,
+        isLeftEdge: idx === 0,
+        isRightEdge: idx === total - 1,
+        isEdge: idx === 0 || idx === total - 1,
+        isInMiddle: total > 2 && idx > 0 && idx < total - 1
+    };
+}
+
+function getRelicPositionInfo(relicIndex, totalRelics) {
+    return {
+        total: totalRelics,
+        leftCount: relicIndex,
+        rightCount: Math.max(0, totalRelics - relicIndex - 1),
+        isLeftEdge: relicIndex === 0,
+        isRightEdge: relicIndex === totalRelics - 1,
+        isEdge: relicIndex === 0 || relicIndex === totalRelics - 1,
+        isInMiddle: totalRelics > 2 && relicIndex > 0 && relicIndex < totalRelics - 1
+    };
+}
+
+/**
+ * ダイスがボス効果等でデバフされているかチェック
+ * dieIndex/diceList を渡せば位置依存のデバフ（両端）にも対応する。
+ */
+function isDieDebuffed(die, bossObj, dieIndex, diceList) {
     if (!bossObj) return false;
+    // 鉄のダイス / 不壊の刻印: ボスデバフを一切受けない（ロックデバフも含む）
+    if (die.specialDie === 'iron') return false;
+    if (die.passiveDie === 'bulwark') return false;
+    // 側面の刻印: 両端にある間はデバフを受けない
+    const flankProtected = die.passiveDie === 'flankGuard'
+        && Array.isArray(diceList)
+        && typeof dieIndex === 'number'
+        && dieIndex >= 0
+        && (dieIndex === 0 || dieIndex === diceList.length - 1);
+    if (flankProtected) return false;
     if (die.lockedDebuff) return true;
+    if (bossObj.debuffEdges && Array.isArray(diceList) && typeof dieIndex === 'number' && dieIndex >= 0) {
+        if (dieIndex === 0 || dieIndex === diceList.length - 1) return true;
+    }
     const val = die.faces[die.currentFaceIndex];
     if (bossObj.debuffParity === 'odd' && val % 2 !== 0) return true;
     if (bossObj.debuffParity === 'even' && val % 2 === 0) return true;
     return false;
+}
+
+/**
+ * 反響歩の刻印用: 左隣の目へ寄るための面インデックスを選ぶ。
+ * 左端、または左隣の目がこのダイスの面に無い場合は -1。
+ */
+function chooseEchoStepFaceIndex(diceList, dieIndex) {
+    const die = diceList[dieIndex];
+    if (!die || dieIndex <= 0) return -1;
+    const leftDie = diceList[dieIndex - 1];
+    if (!leftDie) return -1;
+    const leftValue = leftDie.faces[leftDie.currentFaceIndex];
+    return findFaceIndexForValue(die, leftValue);
 }
 
 /**
@@ -263,25 +472,30 @@ function calculateScore(evalResult, diceList, state) {
     let enhMultMul = 1;
     let neaEarned = 0;
     let sixCount = 0;
+    let maxFaceCount = 0;
     let oddCount = 0;
     let evenCount = 0;
     let lowCount = 0; // 1 or 2
 
     const dieTriggers = [];
+    const contributingSet = new Set(contributingIndices);
+    const diceTotalCount = diceList.length;
 
     for (const idx of contributingIndices) {
         const die = diceList[idx];
         const val = die.faces[die.currentFaceIndex];
         const enh = die.enhancements[die.currentFaceIndex];
-        const debuffed = isDieDebuffed(die, bossObj);
+        const debuffed = isDieDebuffed(die, bossObj, idx, diceList);
 
         if (debuffed) {
             dieTriggers.push({ idx, chips: 0, multAdd: 0, multMul: 1, nea: 0, debuffed: true });
             continue;
         }
 
+        // 出目は上限なしでそのまま加算（100面ダイスの100は100として加算される）
         diceSum += val;
         if (val === 6) sixCount++;
+        if (val === die.faces.length) maxFaceCount++;
         if (val % 2 !== 0) oddCount++;
         else evenCount++;
         if (val <= 2) lowCount++;
@@ -305,6 +519,69 @@ function calculateScore(evalResult, diceList, state) {
             dMultMul = 1.5;
         }
 
+        // 位置情報（特殊ダイス・刻印の位置依存効果用）
+        const pos = getDieNeighborIndices(diceList, idx);
+        const leftContributing = pos.leftIndex >= 0 && contributingSet.has(pos.leftIndex);
+        const rightContributing = pos.rightIndex >= 0 && contributingSet.has(pos.rightIndex);
+
+        // 特殊効果ダイス（有効ダイスのときのみ1回発動）
+        if (die.specialDie === 'sentinelL') {
+            if (leftContributing) { enhMultAdd += 2; dMultAdd += 2; }
+        } else if (die.specialDie === 'sentinelR') {
+            if (rightContributing) { enhMultAdd += 2; dMultAdd += 2; }
+        } else if (die.specialDie === 'vanguard') {
+            if (pos.isLeftEdge) { enhMultAdd += 3; dMultAdd += 3; }
+        } else if (die.specialDie === 'rearguard') {
+            if (pos.isRightEdge) { enhMultAdd += 3; dMultAdd += 3; }
+        } else if (die.specialDie === 'crimson') {
+            enhMultAdd += 3;
+            dMultAdd += 3;
+        } else if (die.specialDie === 'golden') {
+            neaEarned += 1;
+            dNea += 1;
+        } else if (die.specialDie === 'glassdie') {
+            enhMultMul *= 1.35;
+            dMultMul *= 1.35;
+        } else if (die.specialDie === 'abyss' && val >= 10) {
+            enhMultAdd += 5;
+            dMultAdd += 5;
+        } else if (die.specialDie === 'jackpot' && val === 100) {
+            enhScoreAdd += 60;
+            enhMultAdd += 6;
+            dChips += 60;
+            dMultAdd += 6;
+        }
+        // iron はデバフ無効（isDieDebuffed参照）。serene はリロール時に処理。
+
+        // ダイス刻印パッシブ（1ダイス1つまで。特殊ダイスの効果とは別枠で重複可）
+        if (die.passiveDie === 'neighborBoost') {
+            let neighborBonus = 0;
+            if (leftContributing) neighborBonus += 1;
+            if (rightContributing) neighborBonus += 1;
+            if (neighborBonus > 0) { enhMultAdd += neighborBonus; dMultAdd += neighborBonus; }
+        } else if (die.passiveDie === 'gapBonus') {
+            if (!leftContributing && !rightContributing && diceTotalCount > 1) { enhMultAdd += 2; dMultAdd += 2; }
+        } else if (die.passiveDie === 'ember') {
+            enhMultAdd += 2;
+            dMultAdd += 2;
+        } else if (die.passiveDie === 'gilded') {
+            neaEarned += 1;
+            dNea += 1;
+        } else if (die.passiveDie === 'prism') {
+            enhMultMul *= 1.3;
+            dMultMul *= 1.3;
+        } else if (die.passiveDie === 'grave' && val === die.faces.length) {
+            enhMultAdd += 4;
+            dMultAdd += 4;
+        } else if (die.passiveDie === 'greedy' && val >= 10) {
+            neaEarned += 1;
+            dNea += 1;
+        } else if (die.passiveDie === 'echo') {
+            enhScoreAdd += 10;
+            dChips += 10;
+        }
+        // bulwark はデバフ無効（isDieDebuffed参照）。
+
         dieTriggers.push({ idx, chips: dChips, multAdd: dMultAdd, multMul: dMultMul, nea: dNea, debuffed: false });
     }
 
@@ -314,10 +591,10 @@ function calculateScore(evalResult, diceList, state) {
     let relicMultMul = 1;
     const relicTriggers = [];
 
-    const isManyHand = ['many_of_a_kind', 'many_three_of_a_kind', 'long_straight', 'many_pair'].includes(handDef.id);
+    const isManyHand = ['many_of_a_kind', 'many_many_of_a_kind', 'many_three_of_a_kind', 'many_four_of_a_kind', 'many_five_of_a_kind', 'long_straight', 'many_pair', 'grand_straight'].includes(handDef.id);
     const isPairFamily = ['one_pair', 'two_pair', 'many_pair', 'full_house'].includes(handDef.id);
-    const isStraightFamily = ['straight', 'long_straight'].includes(handDef.id);
-    const isThreePlusFamily = ['three_of_a_kind', 'full_house', 'four_of_a_kind', 'five_of_a_kind', 'many_of_a_kind', 'many_three_of_a_kind'].includes(handDef.id);
+    const isStraightFamily = ['straight', 'long_straight', 'grand_straight'].includes(handDef.id);
+    const isThreePlusFamily = ['three_of_a_kind', 'full_house', 'four_of_a_kind', 'five_of_a_kind', 'many_of_a_kind', 'many_many_of_a_kind', 'many_three_of_a_kind', 'many_four_of_a_kind', 'many_five_of_a_kind', 'royal_twins'].includes(handDef.id);
 
     state.relics.forEach((relic, rIdx) => {
         let addS = 0;
@@ -330,7 +607,7 @@ function calculateScore(evalResult, diceList, state) {
                 addS = contributingIndices.length * 10;
                 break;
             case 'golden_pip':
-                addS = sixCount * 25;
+                addS = maxFaceCount * 25;
                 break;
             case 'low_roller':
                 addS = lowCount * 20;
@@ -396,8 +673,63 @@ function calculateScore(evalResult, diceList, state) {
             case 'aranea_fang':
                 mulM = Number(Math.pow(1.28, contributingIndices.length).toFixed(4));
                 break;
+            case 'left_crest': {
+                const p = getRelicPositionInfo(rIdx, state.relics.length);
+                mulM = Number(Math.pow(1.12, p.leftCount).toFixed(4));
+                break;
+            }
+            case 'right_crest': {
+                const p = getRelicPositionInfo(rIdx, state.relics.length);
+                mulM = Number(Math.pow(1.12, p.rightCount).toFixed(4));
+                break;
+            }
+            case 'center_throne': {
+                const p = getRelicPositionInfo(rIdx, state.relics.length);
+                if (p.isInMiddle) mulM = 1.6;
+                break;
+            }
+            case 'edge_warden': {
+                const p = getRelicPositionInfo(rIdx, state.relics.length);
+                if (p.isEdge) mulM = 1.6;
+                break;
+            }
+            case 'pair_bond': {
+                const pairs = Math.max(0, state.relics.length - 1);
+                addS = pairs * 20;
+                break;
+            }
+            case 'greed_engine': {
+                const steps = Math.floor(diceSum / 10);
+                addM = steps * 4;
+                break;
+            }
+            case 'time_engine': {
+                mulM = 1.9;
+                if ((state.rerollsRemaining || 0) > 0) mulM *= 1.15;
+                break;
+            }
+            case 'midas_engine': {
+                addNea = contributingIndices.length * 1;
+                mulM = 1 + Math.floor(state.nea / 10) * 0.15;
+                break;
+            }
+            case 'mirror_engine': {
+                let mirrorCount = 0;
+                for (const ci of contributingIndices) {
+                    const center = diceList[ci];
+                    const left = ci > 0 ? diceList[ci - 1] : null;
+                    const right = ci < diceList.length - 1 ? diceList[ci + 1] : null;
+                    if (!left || !right) continue;
+                    const cv = center.faces[center.currentFaceIndex];
+                    const lv = left.faces[left.currentFaceIndex];
+                    const rv = right.faces[right.currentFaceIndex];
+                    if (cv === lv && cv === rv) mirrorCount++;
+                }
+                addM = mirrorCount * 6;
+                break;
+            }
             case 'midas_cup':
-                addNea = sixCount * 1;
+                addNea = maxFaceCount * 1;
                 break;
             default:
                 break;
@@ -420,8 +752,10 @@ function calculateScore(evalResult, diceList, state) {
         repeatPenalty = true;
     }
 
+    const tarotMultBonusThisHand = state.tarotMultBonusThisHand || 0;
+
     const totalChips = baseScore + sizeBonus + diceSum + enhScoreAdd + relicScoreAdd;
-    const totalMultRaw = (baseMult + enhMultAdd + relicMultAdd) * enhMultMul * relicMultMul * bossMultFactor;
+    const totalMultRaw = (baseMult + enhMultAdd + relicMultAdd + tarotMultBonusThisHand) * enhMultMul * relicMultMul * bossMultFactor;
     const totalMult = Math.max(1, Number(totalMultRaw.toFixed(2)));
     const finalScore = Math.max(0, Math.round(totalChips * totalMult));
 
@@ -445,12 +779,22 @@ function calculateScore(evalResult, diceList, state) {
 }
 
 /**
+ * この1ハンドだけで累計＋ハンドスコアが目標に到達する（＝一撃クリア）かどうか。
+ * roundScore は「このハンドを加算する前の累計」を渡すこと。
+ */
+function isOneHandClear(roundScoreBefore, handFinalScore, targetScore) {
+    return (roundScoreBefore || 0) + (handFinalScore || 0) >= (targetScore || 0);
+}
+
+/**
  * 超過Nea・報酬計算
  * 仕様書: 基本 3 Nea ＋ 目標スコアの超過率に応じた追加 Nea（1.5倍で+1、2.0倍で+2、3.0倍で+3…）
  * プラス要素として所持 5 Nea ごとに +1 利子（上限 +5）
  */
-function calculateReward(roundScore, targetScore, currentNea) {
-    const baseNea = GAME_CONFIG.BASE_CLEAR_NEA;
+function calculateReward(roundScore, targetScore, currentNea, levelId) {
+    const levelDef = GAME_LEVELS.find(l => l.id === levelId) || GAME_LEVELS[0];
+    const solidBaseNea = Math.max(1, Math.round(GAME_CONFIG.BASE_CLEAR_NEA * ((levelDef && levelDef.rewardMult) || 1)));
+    const baseNea = solidBaseNea;
     const ratio = targetScore > 0 ? roundScore / targetScore : 1;
 
     let overkillNea = 0;

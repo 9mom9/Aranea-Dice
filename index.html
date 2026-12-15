@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ARANEA DICE — Roguelike Dice Poker</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,12 +41,26 @@
                 </button>
             </div>
 
+            <div class="menu-level-row">
+                <span class="menu-level-label">現在のレベル</span>
+                <button id="menu-level-btn" class="btn btn-tool menu-level-btn">🌱 レベル1</button>
+                <span id="menu-level-hint" class="menu-level-hint"></span>
+            </div>
+
+            <div class="menu-tools">
+                <button id="menu-dice-btn" class="btn btn-tool">所持ダイス確認</button>
+                <button id="menu-settings-btn" class="btn btn-tool">設定</button>
+                <button id="menu-resume-btn" class="btn btn-tool hidden">ランの続きから</button>
+                <button id="menu-reset-btn" class="btn btn-tool">セーブを消す</button>
+            </div>
+
             <div class="game-info">
                 <h3>HOW TO PLAY</h3>
                 <ul>
                     <li><strong>目標:</strong> アンティ8の Boss Blind 撃破でクリア（その後エンドレス突入可能）</li>
                     <li><strong>進行:</strong> 各ブラインド <strong>3ハンド</strong> 以内に目標スコアを達成しよう</li>
                     <li><strong>リロール:</strong> 毎ハンド初投は無料。固定（HOLD）して残り <strong>5回</strong> まで振り直し可能</li>
+                    <li><strong>ダイス:</strong> ショップで多面ダイス（d4〜d100）・特殊ダイスを追加可能（最大 <strong>18個</strong>）。ダイス自体に刻印パッシブも付けられる</li>
                     <li><strong>欲張りシステム:</strong> 早期達成時は即クリアか、残りハンドで超過Nea稼ぎかを選択</li>
                     <li><strong>ショップ:</strong> レリックやダイス面改造でインフレビルドを構築せよ</li>
                 </ul>
@@ -134,10 +148,19 @@
                 </div>
 
                 <!-- Sidebar Utility Buttons -->
-                <div class="sidebar-tools">
-                    <button id="run-info-btn" class="btn btn-tool">Run Info / 役一覧</button>
-                    <button id="mute-btn" class="btn btn-tool icon-btn" title="Toggle Sound">🔊</button>
-                    <button id="restart-run-btn" class="btn btn-tool danger-outline" title="New Run">↺</button>
+                <div class="sidebar-menu-wrap">
+                    <button id="sidebar-menu-btn" class="btn btn-menu" aria-haspopup="true" aria-expanded="false">
+                        <span>MENU</span>
+                        <span class="menu-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div id="sidebar-menu-panel" class="sidebar-menu-panel hidden" role="menu">
+                        <button id="run-info-btn" class="menu-item" role="menuitem">役一覧 / RUN INFO</button>
+                        <button id="dice-info-btn" class="menu-item" role="menuitem">所持ダイス</button>
+                        <button id="settings-btn" class="menu-item" role="menuitem">設定</button>
+                        <button id="mute-btn" class="menu-item" role="menuitem">🔊 音声 ON/OFF</button>
+                        <button id="home-btn" class="menu-item" role="menuitem">ホームに戻る</button>
+                        <button id="restart-run-btn" class="menu-item danger" role="menuitem">やり直し</button>
+                    </div>
                 </div>
             </aside>
 
@@ -151,6 +174,17 @@
                     </div>
                     <div id="relics-bar" class="relics-bar">
                         <!-- Relic slots rendered by JS -->
+                    </div>
+                </section>
+
+                <!-- Tarot Bar -->
+                <section class="tarots-section">
+                    <div class="section-header">
+                        <span class="section-title">TAROT</span>
+                        <span id="tarot-count-badge" class="count-badge">0 / 3</span>
+                    </div>
+                    <div id="tarots-bar" class="tarots-bar">
+                        <!-- Tarot cards rendered by JS -->
                     </div>
                 </section>
 
@@ -183,7 +217,7 @@
                         </button>
                         <button id="early-cash-out-btn" class="btn btn-gold btn-lg hidden">
                             <span>CASH OUT</span>
-                            <span class="btn-sub">目標達成・終了</span>
+                            <span class="btn-sub">目標達成・このまま次へ</span>
                         </button>
                     </div>
                 </section>
@@ -208,12 +242,16 @@
 
                     <div class="shop-shelves">
                         <div class="shop-shelf">
-                            <div class="shelf-title">RELICS <span class="shelf-hint">パッシブ効果を持つレリック</span></div>
+                            <div class="shelf-title">RELICS &amp; TAROTS <span class="shelf-hint">パッシブ（レリック）と消耗品（タロット）</span></div>
                             <div id="shop-relics-list" class="shop-items-grid"></div>
                         </div>
                         <div class="shop-shelf">
                             <div class="shelf-title">DICE FORGE &amp; TOMES <span class="shelf-hint">ダイス増減・面改造・役強化</span></div>
                             <div id="shop-upgrades-list" class="shop-items-grid"></div>
+                        </div>
+                        <div class="shop-shelf">
+                            <div class="shelf-title">DICE &amp; TAROT PACKS <span class="shelf-hint">3候補から1つ選ぶ（選ばずNea化も可）</span></div>
+                            <div id="shop-packs-list" class="shop-items-grid"></div>
                         </div>
                     </div>
                 </section>
@@ -293,10 +331,10 @@
 
     <!-- Run Info / Hands Reference Modal -->
     <div id="hands-modal" class="modal hidden">
-        <div class="modal-content modal-wide">
+        <div class="modal-content modal-wide modal-hands">
             <div class="modal-tag">RUN INFO</div>
-            <h2>全12役 優先順位＆スコア表</h2>
-            <p class="modal-lead">成立している役のうち、上から最も優先順位の高い1つのみが適用されます。</p>
+            <h2>全21役 優先順位＆スコア表</h2>
+            <p class="modal-lead">成立している役のうち、上から最も優先順位の高い1つのみが適用されます。「メニー○○ダイス」は同じ数字N組のまとまりで、単体の○○ダイス（ちょうどK個）とは別役です。多面ダイス（d4〜d100）や特殊効果ダイスはショップで「追加」でき、ダイス自体に刻印パッシブも付与できます。出目は上限なしでそのままスコアに加算されます（100面ダイスの100は100）。一番下のシックスセブンは、ほかの役が何も成立していないときだけ姿を現す隠し役です。</p>
             <div class="hands-table-wrap">
                 <table class="hands-table">
                     <thead>
@@ -352,6 +390,121 @@
                     <span>NEW RUN</span>
                     <span class="btn-sub">最初からやり直す</span>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dice Collection Modal -->
+    <div id="dice-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-tag">DICE COLLECTION</div>
+            <h2>所持ダイス一覧</h2>
+            <p id="dice-modal-desc" class="modal-lead">現在持っているダイスと刻印を確認できます。</p>
+            <div id="dice-list" class="dice-list"></div>
+            <div class="modal-buttons">
+                <button id="dice-close-btn" class="btn btn-primary">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dice Pack Modal -->
+    <div id="dice-pack-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-dicepack">
+            <div class="modal-tag">DICE PACK</div>
+            <h2 id="dice-pack-title">ダイスパック</h2>
+            <p id="dice-pack-desc" class="modal-lead">3個の候補から1個を選んで手持ちに追加します。選ばない場合はNea化できます。</p>
+            <div id="dice-pack-choices" class="dice-pack-choices"></div>
+            <div class="modal-buttons">
+                <button id="dice-pack-sell-btn" class="btn btn-gold">選ばずにNea化する</button>
+                <button id="dice-pack-cancel-btn" class="btn btn-secondary">キャンセル（選択に戻る）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tarot Pack Modal -->
+    <div id="tarot-pack-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-dicepack">
+            <div class="modal-tag">TAROT PACK</div>
+            <h2 id="tarot-pack-title">タロットパック</h2>
+            <p id="tarot-pack-desc" class="modal-lead">3枚の候補から1枚を選んで所持します。選ばずにNea化することもできます。</p>
+            <div id="tarot-pack-choices" class="dice-pack-choices tarot-pack-choices"></div>
+            <div class="modal-buttons">
+                <button id="tarot-pack-sell-btn" class="btn btn-gold">選ばずにNea化する</button>
+                <button id="tarot-pack-cancel-btn" class="btn btn-secondary">キャンセル（選択に戻る）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tarot Target Modal -->
+    <div id="tarot-target-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-tag">TAROT</div>
+            <h2 id="tarot-target-title">タロット対象選択</h2>
+            <p id="tarot-target-desc" class="modal-lead">効果を適用する対象を選んでください。</p>
+            <div id="tarot-target-body"></div>
+            <div class="modal-buttons">
+                <button id="tarot-target-cancel-btn" class="btn btn-secondary">キャンセル（使わない）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Level Select Modal -->
+    <div id="level-select-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-dicepack">
+            <div class="modal-tag">GAME LEVEL</div>
+            <h2>レベルを選ぶ</h2>
+            <p id="level-select-desc" class="modal-lead">前のレベルをクリアすると、より強力なレベルが選べるようになります。</p>
+            <div id="level-list" class="dice-pack-choices level-choices"></div>
+            <div class="modal-buttons">
+                <button id="level-cancel-btn" class="btn btn-secondary">キャンセル</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-tag">SETTINGS</div>
+            <h2>設定</h2>
+            <p class="modal-lead">音量・演出・表示に関する設定です。ランには影響しません。</p>
+            <div class="settings-list">
+                <div class="setting-row">
+                    <label for="setting-volume">音量</label>
+                    <input id="setting-volume" type="range" min="0" max="100" step="1" value="80">
+                    <span id="setting-volume-val" class="setting-val">80</span>
+                </div>
+                <div class="setting-row">
+                    <label>ミュート</label>
+                    <button id="setting-mute-btn" class="btn btn-tool">音を出す</button>
+                </div>
+                <div class="setting-row">
+                    <label>画面シェイク</label>
+                    <button id="setting-shake-btn" class="btn btn-tool">ON</button>
+                </div>
+                <div class="setting-row">
+                    <label>演出スキップ</label>
+                    <button id="setting-skip-btn" class="btn btn-tool">OFF</button>
+                </div>
+                <div class="setting-row">
+                    <label>ダイスアニメーション</label>
+                    <button id="setting-anim-btn" class="btn btn-tool">ON</button>
+                </div>
+            </div>
+            <div class="modal-buttons">
+                <button id="settings-close-btn" class="btn btn-primary">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Starting Deck Select Modal -->
+    <div id="deck-select-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-deck">
+            <div class="modal-tag">STARTING DECK</div>
+            <h2>初期デッキを選ぶ</h2>
+            <p id="deck-select-desc" class="modal-lead">ラン開始時のダイス編成と固有バフを選びます。クリア回数で新しいデッキが解放されます。</p>
+            <div id="deck-list" class="deck-list"></div>
+            <div class="modal-buttons">
+                <button id="deck-cancel-btn" class="btn btn-secondary">キャンセル</button>
             </div>
         </div>
     </div>
