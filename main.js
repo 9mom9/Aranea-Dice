@@ -1217,9 +1217,8 @@ async function handleCashIn() {
         if (wrapper) wrapper.classList.remove('cashin-activate-wrap');
     }
 
-    // 一撃クリア判定（このハンドだけで目標到達できるか）
-    const roundScoreBefore = gameState.roundScore;
-    const megaClear = isOneHandClear(roundScoreBefore, scoreResult.finalScore, gameState.targetScore);
+    // 一撃クリア判定（この1ハンド単体だけで目標を超えるか。累計は関係ない）
+    const megaClear = isOneHandClear(scoreResult.finalScore, gameState.targetScore);
 
     // 2. 発動レリックを順番にポップ演出
     for (let i = 0; i < scoreResult.relicTriggers.length; i++) {

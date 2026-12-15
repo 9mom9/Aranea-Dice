@@ -779,11 +779,19 @@ function calculateScore(evalResult, diceList, state) {
 }
 
 /**
- * この1ハンドだけで累計＋ハンドスコアが目標に到達する（＝一撃クリア）かどうか。
- * roundScore は「このハンドを加算する前の累計」を渡すこと。
+ * この1ハンド単体だけで目標スコアを超える（＝一撃クリア）かどうか。
+ * 累計は関係ない。そのハンドのスコアだけで目標以上なら true。
  */
-function isOneHandClear(roundScoreBefore, handFinalScore, targetScore) {
-    return (roundScoreBefore || 0) + (handFinalScore || 0) >= (targetScore || 0);
+function isOneHandClear(handFinalScore, targetScore) {
+    // 旧シグネチャ互換: (roundScoreBefore, handFinalScore, targetScore) で呼ばれた場合は
+    // 第2引数をハンドスコア、第3引数を目標として扱う
+    let handScore = handFinalScore || 0;
+    let goal = targetScore || 0;
+    if (arguments.length >= 3) {
+        handScore = arguments[1] || 0;
+        goal = arguments[2] || 0;
+    }
+    return handScore >= goal;
 }
 
 /**
