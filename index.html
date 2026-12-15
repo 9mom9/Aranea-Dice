@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ARANEA DICE — Roguelike Dice Poker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- CRT & Atmospheric Overlays -->
+    <div class="bg-swirl" aria-hidden="true"></div>
+    <div class="crt-overlay" aria-hidden="true"></div>
+
+    <!-- Main Menu Screen -->
+    <div id="menu-screen" class="screen active">
+        <div class="menu-card">
+            <div class="menu-badge">ROGUELIKE DICE POKER</div>
+            <h1 class="game-title">
+                <span class="title-top">ARANEA</span>
+                <span class="title-bottom">DICE</span>
+            </h1>
+            <p class="subtitle">Roll the odds. Break the math. Claim your Nea.</p>
+
+            <div class="menu-dice-showcase" aria-hidden="true">
+                <div class="showcase-die">6</div>
+                <div class="showcase-die accent-red">5</div>
+                <div class="showcase-die accent-blue">4</div>
+                <div class="showcase-die accent-gold">3</div>
+                <div class="showcase-die">2</div>
+            </div>
+
+            <div class="menu-actions">
+                <button id="start-game" class="btn btn-play btn-xl">
+                    <span>PLAY RUN</span>
+                </button>
+                <button id="menu-hands-btn" class="btn btn-secondary">
+                    <span>役一覧 / RULES</span>
+                </button>
+            </div>
+
+            <div class="game-info">
+                <h3>HOW TO PLAY</h3>
+                <ul>
+                    <li><strong>目標:</strong> アンティ8の Boss Blind 撃破でクリア（その後エンドレス突入可能）</li>
+                    <li><strong>進行:</strong> 各ブラインド <strong>3ハンド</strong> 以内に目標スコアを達成しよう</li>
+                    <li><strong>リロール:</strong> 毎ハンド初投は無料。固定（HOLD）して残り <strong>5回</strong> まで振り直し可能</li>
+                    <li><strong>欲張りシステム:</strong> 早期達成時は即クリアか、残りハンドで超過Nea稼ぎかを選択</li>
+                    <li><strong>ショップ:</strong> レリックやダイス面改造でインフレビルドを構築せよ</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Game Screen -->
+    <div id="game-screen" class="screen">
+        <div id="game-layout" class="game-layout">
+            <!-- Left Sidebar (Balatro Run Info Panel) -->
+            <aside class="sidebar">
+                <!-- Blind Banner -->
+                <div id="blind-card" class="panel blind-card">
+                    <div class="blind-header">
+                        <span id="blind-badge" class="blind-badge">SMALL BLIND</span>
+                        <span id="round-display" class="round-chip">Ante 1/8</span>
+                    </div>
+                    <div id="boss-effect-box" class="boss-effect-box hidden">
+                        <div class="boss-name" id="boss-name">THE MANACLE</div>
+                        <div class="boss-desc" id="boss-desc">Rerolls reduced to 3</div>
+                    </div>
+                    <div class="target-section">
+                        <div class="target-label">Score at least</div>
+                        <div id="target-score" class="target-value">100</div>
+                    </div>
+                </div>
+
+                <!-- Round Score Progress -->
+                <div id="round-score-panel" class="panel round-score-panel">
+                    <div class="round-score-header">
+                        <span>Round Score</span>
+                        <span id="overkill-ratio" class="overkill-badge">0.00x</span>
+                    </div>
+                    <div class="round-score-row">
+                        <span id="current-score" class="current-score-value">0</span>
+                    </div>
+                    <div class="progress-track">
+                        <div id="score-progress-bar" class="progress-fill"></div>
+                    </div>
+                    <div id="reward-preview" class="reward-preview">
+                        Clear: <strong>3 Nea</strong> <span id="bonus-nea-preview">(+0 Overkill)</span>
+                    </div>
+                </div>
+
+                <!-- Current Hand Preview (Chips x Mult) -->
+                <div id="hand-preview-panel" class="panel hand-preview-panel">
+                    <div class="hand-title-row">
+                        <span id="current-hand-name" class="hand-name">ROLL TO START</span>
+                        <span id="current-hand-level" class="hand-level hidden">Lv.1</span>
+                    </div>
+                    <div id="hand-size-bonus-tag" class="hand-size-bonus-tag hidden"></div>
+                    <div class="chips-mult-row">
+                        <div id="chips-box" class="score-pill chips-pill">
+                            <span class="pill-label">SCORE</span>
+                            <span id="preview-chips" class="pill-value">0</span>
+                        </div>
+                        <div class="times-symbol">×</div>
+                        <div id="mult-box" class="score-pill mult-pill">
+                            <span class="pill-label">MULT</span>
+                            <span id="preview-mult" class="pill-value">0</span>
+                        </div>
+                    </div>
+                    <div class="predicted-row">
+                        <span class="predicted-label">Hand Score:</span>
+                        <span id="predicted-score" class="predicted-value">0</span>
+                    </div>
+                </div>
+
+                <!-- Resources Grid -->
+                <div class="resources-grid">
+                    <div class="panel resource-box hands-box">
+                        <span class="res-label">HANDS</span>
+                        <span id="hands-remaining" class="res-value text-blue">3</span>
+                    </div>
+                    <div class="panel resource-box rerolls-box">
+                        <span class="res-label">REROLLS</span>
+                        <span id="rolls-remaining" class="res-value text-red">5</span>
+                    </div>
+                </div>
+
+                <div class="panel nea-panel">
+                    <span class="nea-label">NEA</span>
+                    <span id="nea-count" class="nea-value">0</span>
+                </div>
+
+                <!-- Sidebar Utility Buttons -->
+                <div class="sidebar-tools">
+                    <button id="run-info-btn" class="btn btn-tool">Run Info / 役一覧</button>
+                    <button id="mute-btn" class="btn btn-tool icon-btn" title="Toggle Sound">🔊</button>
+                    <button id="restart-run-btn" class="btn btn-tool danger-outline" title="New Run">↺</button>
+                </div>
+            </aside>
+
+            <!-- Main Play / Shop Area -->
+            <main class="play-area">
+                <!-- Relics Bar (Top) -->
+                <section class="relics-section">
+                    <div class="section-header">
+                        <span class="section-title">RELICS</span>
+                        <span id="relic-count-badge" class="count-badge">0 / 5</span>
+                    </div>
+                    <div id="relics-bar" class="relics-bar">
+                        <!-- Relic slots rendered by JS -->
+                    </div>
+                </section>
+
+                <!-- Active Table: Play Mode -->
+                <section id="play-table" class="play-table">
+                    <!-- Floating Combat Text Layer -->
+                    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+                    <!-- Play Status Banner -->
+                    <div id="table-status-banner" class="table-status-banner">
+                        最初のロールは無料です — <strong>ROLL</strong> を押してください
+                    </div>
+
+                    <!-- Dice Area -->
+                    <div class="dice-stage">
+                        <div class="dice-area" id="dice-area">
+                            <!-- Dice rendered by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Action Controls -->
+                    <div class="controls-bar">
+                        <button id="roll-btn" class="btn btn-roll btn-lg">
+                            <span id="roll-btn-label">ROLL</span>
+                            <span id="roll-btn-sub" class="btn-sub">FREE</span>
+                        </button>
+                        <button id="cash-in-btn" class="btn btn-play btn-lg" disabled>
+                            <span>CASH IN</span>
+                            <span class="btn-sub">確定して加算</span>
+                        </button>
+                        <button id="early-cash-out-btn" class="btn btn-gold btn-lg hidden">
+                            <span>CASH OUT</span>
+                            <span class="btn-sub">目標達成・終了</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Active Table: Shop Mode -->
+                <section id="shop-table" class="shop-table hidden">
+                    <div class="shop-header">
+                        <div class="shop-title-wrap">
+                            <h2 class="shop-title">ARANEA SHOP</h2>
+                            <span class="shop-subtitle">次のブラインドへ向けてビルドを強化しよう</span>
+                        </div>
+                        <div class="shop-header-actions">
+                            <button id="shop-reroll-btn" class="btn btn-reroll">
+                                <span>Reroll Shop</span>
+                                <span id="shop-reroll-cost" class="cost-tag">3 Nea</span>
+                            </button>
+                            <button id="next-blind-btn" class="btn btn-play">
+                                <span>Next Blind ▶</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="shop-shelves">
+                        <div class="shop-shelf">
+                            <div class="shelf-title">RELICS <span class="shelf-hint">パッシブ効果を持つレリック</span></div>
+                            <div id="shop-relics-list" class="shop-items-grid"></div>
+                        </div>
+                        <div class="shop-shelf">
+                            <div class="shelf-title">DICE FORGE &amp; TOMES <span class="shelf-hint">ダイス増減・面改造・役強化</span></div>
+                            <div id="shop-upgrades-list" class="shop-items-grid"></div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- Tooltip Container -->
+    <div id="floating-tooltip" class="floating-tooltip hidden" role="tooltip"></div>
+
+    <!-- Modals -->
+    <!-- Greed System Modal -->
+    <div id="greed-modal" class="modal hidden">
+        <div class="modal-content modal-gold">
+            <div class="modal-tag">GREED SYSTEM</div>
+            <h2>TARGET ACHIEVED!</h2>
+            <p class="modal-lead">目標スコアを達成しました。どうしますか？</p>
+            <div class="greed-summary">
+                <div class="greed-stat">
+                    <span>達成スコア</span>
+                    <strong id="greed-score-val">0</strong>
+                </div>
+                <div class="greed-stat">
+                    <span>目標超過率</span>
+                    <strong id="greed-ratio-val">1.00x</strong>
+                </div>
+                <div class="greed-stat">
+                    <span>現在の獲得予定</span>
+                    <strong id="greed-reward-val" class="text-gold">3 Nea</strong>
+                </div>
+            </div>
+            <p id="greed-next-hint" class="greed-hint"></p>
+            <div class="modal-buttons">
+                <button id="cash-out-btn" class="btn btn-gold btn-lg">
+                    <span>CASH OUT</span>
+                    <span class="btn-sub">この場でクリア</span>
+                </button>
+                <button id="continue-btn" class="btn btn-roll btn-lg">
+                    <span>CONTINUE</span>
+                    <span id="greed-hands-left" class="btn-sub">残り 2 ハンドで稼ぐ</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Round Result Modal -->
+    <div id="round-result-modal" class="modal hidden">
+        <div class="modal-content modal-success">
+            <div class="modal-tag">BLIND CLEARED</div>
+            <h2 id="result-title">Round Complete!</h2>
+            <p id="result-message">目標スコアを見事突破しました！</p>
+            <div class="reward-breakdown" id="reward-breakdown">
+                <!-- Breakdown lines injected by JS -->
+            </div>
+            <div class="reward-total">
+                <span>Total Reward</span>
+                <strong class="text-gold"><span id="reward-amount">0</span> Nea</strong>
+            </div>
+            <button id="next-round-btn" class="btn btn-play btn-lg">Enter Shop ▶</button>
+        </div>
+    </div>
+
+    <!-- Dice Forge / Face Modification Modal -->
+    <div id="forge-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-tag">DICE FORGE</div>
+            <h2 id="forge-modal-title">ダイスの面を改造</h2>
+            <p id="forge-modal-desc" class="modal-lead">対象のダイスまたは面を選択してください。</p>
+            <div id="forge-dice-list" class="forge-dice-list">
+                <!-- Dice & faces rendered by JS -->
+            </div>
+            <div class="modal-buttons">
+                <button id="forge-cancel-btn" class="btn btn-secondary">キャンセル（返金）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Run Info / Hands Reference Modal -->
+    <div id="hands-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-tag">RUN INFO</div>
+            <h2>全12役 優先順位＆スコア表</h2>
+            <p class="modal-lead">成立している役のうち、上から最も優先順位の高い1つのみが適用されます。</p>
+            <div class="hands-table-wrap">
+                <table class="hands-table">
+                    <thead>
+                        <tr>
+                            <th>順位</th>
+                            <th>役名</th>
+                            <th>成立条件</th>
+                            <th>基礎 / 倍率</th>
+                            <th>サイズ補正</th>
+                            <th>回数</th>
+                        </tr>
+                    </thead>
+                    <tbody id="hands-table-body">
+                        <!-- Rendered by JS -->
+                    </tbody>
+                </table>
+            </div>
+            <div class="formula-note">
+                最終スコア ＝ (役の基礎スコア ＋ サイズ補正 ＋ 有効ダイス出目合計 ＋ 特殊効果加算) × (役の基礎倍率 × 特殊効果乗算)
+            </div>
+            <div class="modal-buttons">
+                <button id="hands-close-btn" class="btn btn-primary">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="game-over-modal" class="modal hidden">
+        <div class="modal-content modal-danger">
+            <div class="modal-tag">RUN ENDED</div>
+            <h2>GAME OVER</h2>
+            <p id="game-over-message">目標スコアに届きませんでした…</p>
+            <div id="game-over-stats" class="run-stats-box"></div>
+            <div class="modal-buttons">
+                <button id="restart-btn" class="btn btn-play btn-lg">もう一度挑戦</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory Modal -->
+    <div id="victory-modal" class="modal hidden">
+        <div class="modal-content modal-gold">
+            <div class="modal-tag">ANTE 8 DEFEATED</div>
+            <h2>VICTORY!</h2>
+            <p class="modal-lead">アンティ8の Boss Blind を撃破し、ゲームクリアを達成しました！</p>
+            <div id="victory-stats" class="run-stats-box"></div>
+            <div class="modal-buttons">
+                <button id="endless-btn" class="btn btn-gold btn-lg">
+                    <span>ENDLESS MODE</span>
+                    <span class="btn-sub">インフレの限界へ挑戦</span>
+                </button>
+                <button id="victory-restart-btn" class="btn btn-secondary btn-lg">
+                    <span>NEW RUN</span>
+                    <span class="btn-sub">最初からやり直す</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="data.js"></script>
+    <script src="logic.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>
