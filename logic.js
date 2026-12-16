@@ -804,9 +804,19 @@ function calculateScore(evalResult, diceList, state) {
 
     const tarotMultBonusThisHand = state.tarotMultBonusThisHand || 0;
 
-    const totalChips = baseScore + sizeBonus + diceSum + enhScoreAdd + relicScoreAdd;
+    let totalChips = baseScore + sizeBonus + diceSum + enhScoreAdd + relicScoreAdd;
     const totalMultRaw = (baseMult + enhMultAdd + relicMultAdd + tarotMultBonusThisHand) * enhMultMul * relicMultMul * bossMultFactor;
-    const totalMult = Math.max(1, Number(totalMultRaw.toFixed(2)));
+    let totalMult = Math.max(1, Number(totalMultRaw.toFixed(2)));
+
+    // ⚖️ アラネアの天秤（通常＆裏レリック対応）：スコアと倍率を平均化
+    const araneaScale = (state.relics || []).find(r => (r.isSilver && r.baseRelicId ? r.baseRelicId : r.id) === 'aranea_cute');
+    if (araneaScale) {
+        const avg = (totalChips + totalMult) / 2;
+        const boost = araneaScale.isSilver ? 1.25 : 1; // 裏（アラネアの天秤）なら平均後にさらに1.25倍！
+        totalChips = Number((avg * boost).toFixed(2));
+        totalMult = Number((avg * boost).toFixed(2));
+    }
+
     const finalScore = Math.max(0, Math.round(totalChips * totalMult));
 
     return {

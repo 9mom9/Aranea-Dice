@@ -4,12 +4,12 @@
 
 const GAME_CONFIG = {
     INITIAL_DICE_COUNT: 5,
-    MIN_DICE_COUNT: 3,
-    MAX_DICE_COUNT: 18,
+    MIN_DICE_COUNT: 1,
+    MAX_DICE_COUNT: 180,
     HANDS_PER_BLIND: 3,
     REROLLS_PER_BLIND: 5,
-    MAX_RELIC_SLOTS: 5,
-    MAX_TAROT_SLOTS: 3,
+    MAX_RELIC_SLOTS: 7,
+    MAX_TAROT_SLOTS: 5,
     BASE_CLEAR_NEA: 3,
     MAX_INTEREST_NEA: 5,
     BASE_SHOP_REROLL_COST: 3,
@@ -1074,12 +1074,21 @@ const RELICS = [
     // --- Legendary ---
     {
         id: 'aranea_fang',
-        name: 'アラネアの牙',
-        icon: '🕷️',
+        name: '恐竜の牙',
+        icon: '🦖',
         rarity: 'legendary',
         cost: 12,
         desc: '【伝説】有効ダイス 1個ごとに 倍率 ×1.28（5個で ×3.43、6個で ×4.40！）',
         effectType: 'mul_mult'
+    },
+    {
+        id: 'aranea_cute',
+        name: 'アラネアの天秤',
+        icon: '🕷',
+        rarity: 'legendary',
+        cost: 28,
+        desc: '【アラネアの七つ道具】ハンドスコア計算時、スコアと倍率を平均化する',
+        effectType: 'utility'
     },
     {
         id: 'greed_engine',
