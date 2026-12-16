@@ -1829,7 +1829,7 @@ function createSilverRelicFromBase(baseRelic) {
         id: `silver_${baseRelic.id}`,
         baseRelicId: baseRelic.id,
         isSilver: true,
-        name: `裏（${baseRelic.name}）`,
+        name: `裏${baseRelic.name}`,
         rarity: 'legendary',
         cost: Math.max(10, (baseRelic.cost || 5) + 6),
         desc: `【裏】${baseRelic.desc}／裏効果: ${bonus.desc || '数値が大幅に強化される'}`,
@@ -1858,7 +1858,7 @@ function createSilverTarotFromBase(baseTarotId) {
         id: `silver_${base.id}`,
         baseTarotId: base.id,
         isSilver: true,
-        name: `裏（${base.name}）`,
+        name: `裏${base.name}`,
         cost: (base.cost || 5) + 5,
         sellBack: (base.sellBack || 2) + 3
     };
@@ -1901,7 +1901,7 @@ function generateSilverPackChoices(count) {
             choice = {
                 kind: 'silver_tome',
                 handDef,
-                label: `裏（${handDef.name}）`,
+                label: `裏${handDef.name}`,
                 desc: `【裏秘伝書】${handDef.name} の基礎スコア +${handDef.levelScoreInc * 5} ／ 倍率 +${handDef.levelMultInc * 5}（永続）`,
                 icon: '📖'
             };
