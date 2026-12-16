@@ -1119,6 +1119,13 @@ const RELICS = [
     }
 ];
 
+// RELICS & TAROTS 棚の設定
+// 棚の各枠は 50% でレリック／タロット単品のどちらかになる。
+const RELIC_TAROT_SHELF_CONFIG = {
+    slots: 4,
+    relicChance: 0.5
+};
+
 // レリックの出現確率（通常枠用）
 // legendary は通常枠からは出さず、低確率の専用枠から出す。
 const RELIC_RARITY_WEIGHTS = {
@@ -1221,6 +1228,27 @@ const TAROT_PACK_CONFIG = {
     choices: 3
 };
 
+// レリックパック設定
+// 3個の候補から1個選んで所持レリックに追加する。選ばずNea化も可能。
+const RELIC_PACK_CONFIG = {
+    cost: 8,
+    sellBackNea: 3,
+    choices: 3,
+    allowLegendaryChance: 0.12
+};
+
+// 裏パック（超上位互換パック）設定
+// 候補は「裏（元の名前）」形式で表示する。効果そのものは変えず、
+// 数値を大きく上げたり、加算を乗算に変えたりする。
+// - 裏レリック: 通常レリックの効果を数倍〜乗算に強化
+// - 裏タロット: 通常タロットの効果範囲・数値を大きくしたもの
+// - 裏秘伝書: 1役を通常秘伝書（+1レベル）の数倍大きく強化
+const SILVER_PACK_CONFIG = {
+    cost: 14,
+    sellBackNea: 6,
+    choices: 3
+};
+
 // ダイスパック設定
 // 3個の候補から1個選んで追加できる。選ばずNea化も可能（購入価格より低く戻る）。
 const DICE_PACK_CONFIG = {
@@ -1261,6 +1289,24 @@ const SHOP_UPGRADE_TEMPLATES = [
         cost: 8,
         desc: 'ランダムなタロット3枚から1枚を選んで所持。選ばずにNea化もできる',
         actionType: 'tarot_pack'
+    },
+    {
+        id: 'relic_pack',
+        name: 'レリックパック',
+        icon: '🏺',
+        typeLabel: 'RELIC PACK',
+        cost: 8,
+        desc: 'ランダムなレリック3個から1個を選んで所持。選ばずにNea化もできる',
+        actionType: 'relic_pack'
+    },
+    {
+        id: 'silver_pack',
+        name: '裏パック',
+        icon: '🌚',
+        typeLabel: 'SILVER PACK',
+        cost: 14,
+        desc: '「裏（元の名前）」の超上位互換3候補から1つを選ぶ。選ばずにNea化もできる',
+        actionType: 'silver_pack'
     },
     {
         id: 'tarot_sun',

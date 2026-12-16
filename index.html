@@ -250,7 +250,7 @@
                             <div id="shop-upgrades-list" class="shop-items-grid"></div>
                         </div>
                         <div class="shop-shelf">
-                            <div class="shelf-title">DICE &amp; TAROT PACKS <span class="shelf-hint">3候補から1つ選ぶ（選ばずNea化も可）</span></div>
+                            <div class="shelf-title">PACKS <span class="shelf-hint">3候補から1つ選ぶ（選ばずNea化も可）</span></div>
                             <div id="shop-packs-list" class="shop-items-grid"></div>
                         </div>
                     </div>
@@ -431,6 +431,34 @@
             <div class="modal-buttons">
                 <button id="tarot-pack-sell-btn" class="btn btn-gold">選ばずにNea化する</button>
                 <button id="tarot-pack-cancel-btn" class="btn btn-secondary">キャンセル（選択に戻る）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Relic Pack Modal -->
+    <div id="relic-pack-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-dicepack">
+            <div class="modal-tag">RELIC PACK</div>
+            <h2 id="relic-pack-title">レリックパック</h2>
+            <p id="relic-pack-desc" class="modal-lead">3個の候補から1個を選んで所持します。選ばずにNea化することもできます。</p>
+            <div id="relic-pack-choices" class="dice-pack-choices"></div>
+            <div class="modal-buttons">
+                <button id="relic-pack-sell-btn" class="btn btn-gold">選ばずにNea化する</button>
+                <button id="relic-pack-cancel-btn" class="btn btn-secondary">キャンセル（選択に戻る）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Silver Pack Modal -->
+    <div id="silver-pack-modal" class="modal hidden">
+        <div class="modal-content modal-wide modal-dicepack">
+            <div class="modal-tag">SILVER PACK</div>
+            <h2 id="silver-pack-title">裏パック</h2>
+            <p id="silver-pack-desc" class="modal-lead">「裏（元の名前）」の超上位互換3候補から1つを選べます。選ばずにNea化することもできます。</p>
+            <div id="silver-pack-choices" class="dice-pack-choices"></div>
+            <div class="modal-buttons">
+                <button id="silver-pack-sell-btn" class="btn btn-gold">選ばずにNea化する</button>
+                <button id="silver-pack-cancel-btn" class="btn btn-secondary">キャンセル（選択に戻る）</button>
             </div>
         </div>
     </div>

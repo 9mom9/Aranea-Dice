@@ -602,7 +602,11 @@ function calculateScore(evalResult, diceList, state) {
         let mulM = 1;
         let addNea = 0;
 
-        switch (relic.id) {
+        // 裏レリックは元のレリックIDで通常効果を計算し、裏ボーナスを別で加える
+        const effectiveRelicId = relic.isSilver && relic.baseRelicId ? relic.baseRelicId : relic.id;
+        const silverBonus = relic.isSilver && relic.silverBonus ? relic.silverBonus : null;
+
+        switch (effectiveRelicId) {
             case 'loaded_lead':
                 addS = contributingIndices.length * 10;
                 break;
@@ -735,6 +739,52 @@ function calculateScore(evalResult, diceList, state) {
                 break;
         }
 
+        if (silverBonus) {
+            if (silverBonus.addScorePerDie) addS += contributingIndices.length * silverBonus.addScorePerDie;
+            if (silverBonus.addScorePerMax) addS += maxFaceCount * silverBonus.addScorePerMax;
+            if (silverBonus.addScorePerLow) addS += lowCount * silverBonus.addScorePerLow;
+            if (silverBonus.addScorePerNea) addS += state.nea * silverBonus.addScorePerNea;
+            if (silverBonus.addScorePerPair) addS += Math.max(0, state.relics.length - 1) * silverBonus.addScorePerPair;
+            if (silverBonus.addScore) {
+                const manyForSilver = ['many_of_a_kind', 'many_many_of_a_kind', 'many_three_of_a_kind', 'many_four_of_a_kind', 'many_five_of_a_kind', 'long_straight', 'many_pair', 'grand_straight'].includes(handDef.id);
+                if (manyForSilver) addS += silverBonus.addScore;
+            }
+            if (silverBonus.addMult) addM += silverBonus.addMult;
+            if (silverBonus.addMultPerOdd) addM += oddCount * silverBonus.addMultPerOdd;
+            if (silverBonus.addMultPerEven) addM += evenCount * silverBonus.addMultPerEven;
+            if (silverBonus.addMultPerPlay) {
+                const cnt = (state.handPlayCounts[handDef.id] || 0) + 1;
+                addM += cnt * silverBonus.addMultPerPlay;
+            }
+            if (silverBonus.addMultPer10) addM += Math.floor(diceSum / 10) * silverBonus.addMultPer10 || 0;
+            if (silverBonus.addMultPerMirror) {
+                let mc = 0;
+                for (const ci of contributingIndices) {
+                    const center = diceList[ci];
+                    const left = ci > 0 ? diceList[ci - 1] : null;
+                    const right = ci < diceList.length - 1 ? diceList[ci + 1] : null;
+                    if (!left || !right) continue;
+                    if (center.faces[center.currentFaceIndex] === left.faces[left.currentFaceIndex]
+                        && center.faces[center.currentFaceIndex] === right.faces[right.currentFaceIndex]) mc++;
+                }
+                addM += mc * silverBonus.addMultPerMirror;
+            }
+            if (silverBonus.mulMult) mulM *= silverBonus.mulMult;
+            if (silverBonus.mulPerDie) mulM *= Number(Math.pow(silverBonus.mulPerDie, contributingIndices.length).toFixed(4));
+            if (silverBonus.mulPerRelic) mulM *= Number(Math.pow(silverBonus.mulPerRelic, state.relics.length).toFixed(4));
+            if (silverBonus.mulPerLeft) {
+                const p2 = getRelicPositionInfo(rIdx, state.relics.length);
+                mulM *= Number(Math.pow(silverBonus.mulPerLeft, p2.leftCount).toFixed(4));
+            }
+            if (silverBonus.mulPerRight) {
+                const p2 = getRelicPositionInfo(rIdx, state.relics.length);
+                mulM *= Number(Math.pow(silverBonus.mulPerRight, p2.rightCount).toFixed(4));
+            }
+            if (silverBonus.mulPer10Nea) mulM *= (1 + Math.floor(state.nea / 10) * silverBonus.mulPer10Nea);
+            if (silverBonus.neaPerMax) addNea += maxFaceCount * silverBonus.neaPerMax;
+            if (silverBonus.neaPerDie) addNea += contributingIndices.length * silverBonus.neaPerDie;
+        }
+
         if (addS > 0 || addM > 0 || mulM !== 1 || addNea > 0) {
             relicScoreAdd += addS;
             relicMultAdd += addM;
@@ -798,8 +848,11 @@ function isOneHandClear(handFinalScore, targetScore) {
  * 超過Nea・報酬計算
  * 仕様書: 基本 3 Nea ＋ 目標スコアの超過率に応じた追加 Nea（1.5倍で+1、2.0倍で+2、3.0倍で+3…）
  * プラス要素として所持 5 Nea ごとに +1 利子（上限 +5）
+ * さらに、残りハンド／リロールがある状態で次へ進んだ場合は、その分だけ追加Neaが入る。
+ * - 残りハンド 1つにつき +2 Nea
+ * - 残りリロール 1回につき +1 Nea ／ ただし最大 +3 Nea まで
  */
-function calculateReward(roundScore, targetScore, currentNea, levelId) {
+function calculateReward(roundScore, targetScore, currentNea, levelId, handsRemaining, rerollsRemaining) {
     const levelDef = GAME_LEVELS.find(l => l.id === levelId) || GAME_LEVELS[0];
     const solidBaseNea = Math.max(1, Math.round(GAME_CONFIG.BASE_CLEAR_NEA * ((levelDef && levelDef.rewardMult) || 1)));
     const baseNea = solidBaseNea;
@@ -813,13 +866,21 @@ function calculateReward(roundScore, targetScore, currentNea, levelId) {
     }
 
     const interestNea = Math.min(GAME_CONFIG.MAX_INTEREST_NEA, Math.floor(currentNea / 5));
+    const safeHandsRemaining = Math.max(0, Number(handsRemaining) || 0);
+    const safeRerollsRemaining = Math.max(0, Number(rerollsRemaining) || 0);
+    const leftoverHandsNea = safeHandsRemaining * 2;
+    const leftoverRerollsNea = Math.min(3, safeRerollsRemaining * 1);
 
     return {
         baseNea,
         overkillNea,
         interestNea,
+        leftoverHandsNea,
+        leftoverRerollsNea,
+        handsRemaining: safeHandsRemaining,
+        rerollsRemaining: safeRerollsRemaining,
         ratio,
-        totalNea: baseNea + overkillNea + interestNea
+        totalNea: baseNea + overkillNea + interestNea + leftoverHandsNea + leftoverRerollsNea
     };
 }
 

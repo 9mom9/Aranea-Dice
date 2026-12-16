@@ -2678,6 +2678,22 @@ body {
     .tarot-card { min-width: 130px; max-width: 100%; }
     .tarot-slot-empty { min-width: 100px; }
 }
+.shop-card.tarot-shop-card {
+    border-color: rgba(255, 62, 200, 0.55);
+    box-shadow: 0 4px 0 #0b0f14, 0 0 16px rgba(255, 62, 200, 0.22);
+}
+.shop-card.tarot-shop-card .shop-card-type {
+    color: #ff8fe3;
+    text-shadow: 0 0 10px rgba(255, 62, 200, 0.55);
+}
+.dice-pack-card.silver-pack-card {
+    border-color: rgba(220, 230, 255, 0.85);
+    background: linear-gradient(180deg, #2a3348 0%, #121826 100%);
+    box-shadow: 0 6px 0 rgba(0, 0, 0, 0.38), 0 0 24px rgba(190, 210, 255, 0.35), 0 0 38px rgba(255, 62, 200, 0.16);
+}
+.shop-card.legendary-slot.silver-pack-card {
+    border-color: rgba(220, 230, 255, 0.9);
+}
 
 /* --- Legendary relic slot --- */
 .shop-card.legendary-slot {
