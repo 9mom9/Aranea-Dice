@@ -533,16 +533,19 @@ const els = {
     tarotPackDesc: document.getElementById('tarot-pack-desc'),
     tarotPackChoices: document.getElementById('tarot-pack-choices'),
     tarotPackSellBtn: document.getElementById('tarot-pack-sell-btn'),
+    tarotPackCancelBtn: document.getElementById('tarot-pack-cancel-btn'),
     relicPackModal: document.getElementById('relic-pack-modal'),
     relicPackTitle: document.getElementById('relic-pack-title'),
     relicPackDesc: document.getElementById('relic-pack-desc'),
     relicPackChoices: document.getElementById('relic-pack-choices'),
     relicPackSellBtn: document.getElementById('relic-pack-sell-btn'),
+    relicPackCancelBtn: document.getElementById('relic-pack-cancel-btn'),
     silverPackModal: document.getElementById('silver-pack-modal'),
     silverPackTitle: document.getElementById('silver-pack-title'),
     silverPackDesc: document.getElementById('silver-pack-desc'),
     silverPackChoices: document.getElementById('silver-pack-choices'),
     silverPackSellBtn: document.getElementById('silver-pack-sell-btn'),
+    silverPackCancelBtn: document.getElementById('silver-pack-cancel-btn'),
     tarotTargetModal: document.getElementById('tarot-target-modal'),
     tarotTargetTitle: document.getElementById('tarot-target-title'),
     tarotTargetDesc: document.getElementById('tarot-target-desc'),
@@ -553,6 +556,7 @@ const els = {
     dicePackDesc: document.getElementById('dice-pack-desc'),
     dicePackChoices: document.getElementById('dice-pack-choices'),
     dicePackSellBtn: document.getElementById('dice-pack-sell-btn'),
+    dicePackCancelBtn: document.getElementById('dice-pack-cancel-btn'),
 
     // Modals
     greedModal: document.getElementById('greed-modal'),
@@ -2252,7 +2256,7 @@ function openSilverPackModal(entry) {
     const choices = entry.silverChoices && entry.silverChoices.length ? entry.silverChoices : pendingSilverPackItem.choices;
     const sellBack = Math.max(1, Math.floor(getSilverPackSellBackBase(entry.template ? entry.template.cost : SILVER_PACK_CONFIG.cost)));
     els.silverPackTitle.textContent = 'シルバーパック';
-    els.silverPackDesc.textContent = `ランダムなシルバーアイテム3枚から1枚選んで所持（残り ${Math.max(0, GAME_CONFIG.MAX_RELIC_SLOTS - gameState.relics.length)} 枠）。選ばずにNea化する場合は +${sellBack} Nea に変換されます。`;
+    els.silverPackDesc.textContent = `レリック・タロット・秘伝書の超上位互換3候補から1つを選べます。選ばずにNea化する場合は +${sellBack} Nea に変換されます。`;
     els.silverPackSellBtn.textContent = `選ばずにNea化する（+${sellBack} Nea）`;
     els.silverPackChoices.innerHTML = '';
     choices.forEach((choice, idx) => {
@@ -3079,7 +3083,6 @@ function renderDiceArea() {
 
         dieEl.addEventListener('click', (e) => {
             // タッチ端末ではタップ時にツールチップをピン留めし、HOLDも切り替える
-            e.stopPropagation();
             showDieTooltip(die, idx, e);
             toggleHoldDie(idx);
         });
@@ -3320,11 +3323,11 @@ function hideTooltipUnlessPinned() {
 document.addEventListener('pointerdown', (e) => {
     if (!tooltipPinned) return;
     if (e.target === els.tooltip || els.tooltip.contains(e.target)) return;
-    const isOnTooltipOwner = e.target.closest('.die-wrapper') || e.target.closest('.die-face') || e.target.closest('.dice-card') || e.target.closest('.relic-card') || e.target.closest('.tarot-card') || e.target.closest('button');
+    const isOnTooltipOwner = e.target.closest('.die-wrapper') || e.target.closest('.relic-card') || e.target.closest('.tarot-card');
     if (!isOnTooltipOwner) {
         hideTooltip();
     }
-}, false);
+}, true);
 
 // 画面が切り替わったらツールチップは必ず消す
 document.addEventListener('visibilitychange', () => {
@@ -3418,12 +3421,61 @@ els.deckCancelBtn.addEventListener('click', () => {
 });
 els.dicePackSellBtn.addEventListener('click', finishDicePackAsNea);
 els.relicPackSellBtn.addEventListener('click', finishRelicPackAsNea);
+els.relicPackCancelBtn.addEventListener('click', () => {
+    if (pendingRelicPackItem && pendingRelicPackItem.entry) {
+        pendingRelicPackItem.entry.sold = false;
+        if (pendingRelicPackItem.price && gameState) gameState.nea += pendingRelicPackItem.price;
+    }
+    pendingRelicPackItem = null;
+    closeRelicPackModal();
+    sfx.playClick();
+    renderAll();
+    saveGame();
+});
 els.silverPackSellBtn.addEventListener('click', finishSilverPackAsNea);
+els.silverPackCancelBtn.addEventListener('click', () => {
+    if (pendingSilverPackItem && pendingSilverPackItem.entry) {
+        pendingSilverPackItem.entry.sold = false;
+        if (pendingSilverPackItem.price && gameState) gameState.nea += pendingSilverPackItem.price;
+    }
+    pendingSilverPackItem = null;
+    closeSilverPackModal();
+    sfx.playClick();
+    renderAll();
+    saveGame();
+});
 els.tarotPackSellBtn.addEventListener('click', finishTarotPackAsNea);
+els.tarotPackCancelBtn.addEventListener('click', () => {
+    if (pendingTarotPackItem && pendingTarotPackItem.entry) {
+        pendingTarotPackItem.entry.sold = false;
+        if (pendingTarotPackItem.price && gameState) {
+            gameState.nea += pendingTarotPackItem.price;
+        }
+    }
+    pendingTarotPackItem = null;
+    closeTarotPackModal();
+    sfx.playClick();
+    renderAll();
+    saveGame();
+});
 els.tarotTargetCancelBtn.addEventListener('click', () => {
     pendingTarotUse = null;
     els.tarotTargetModal.classList.add('hidden');
     sfx.playClick();
+});
+els.dicePackCancelBtn.addEventListener('click', () => {
+    // 購入済みでもキャンセル時は商品が未購入状態に戻る（選択画面を閉じるだけ）
+    if (pendingDicePackItem && pendingDicePackItem.entry) {
+        pendingDicePackItem.entry.sold = false;
+        if (pendingDicePackItem.price && gameState) {
+            gameState.nea += pendingDicePackItem.price;
+        }
+    }
+    pendingDicePackItem = null;
+    closeDicePackModal();
+    sfx.playClick();
+    renderAll();
+    saveGame();
 });
 els.menuHandsBtn.addEventListener('click', openHandsModal);
 els.sidebarMenuBtn.addEventListener('click', (e) => {
