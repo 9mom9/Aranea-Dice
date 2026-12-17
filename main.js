@@ -525,6 +525,7 @@ const els = {
     skipBlindBtn: document.getElementById('skip-blind-btn'),
     skipBlindReward: document.getElementById('skip-blind-reward'),
     shopRelicsList: document.getElementById('shop-relics-list'),
+    shopTarotSinglesList: document.getElementById('shop-tarot-singles-list'),
     shopUpgradesList: document.getElementById('shop-upgrades-list'),
     shopPacksList: document.getElementById('shop-packs-list'),
     shopTarotsList: document.getElementById('shop-tarots-list'),
@@ -1864,20 +1865,62 @@ function createSilverTarotFromBase(baseTarotId) {
         cost: (base.cost || 5) + 5,
         sellBack: (base.sellBack || 2) + 3
     };
-    if (base.id === 'sun') silver.desc = '全ダイスの全ての面を最大面にする';
-    if (base.id === 'moon') silver.desc = '全ダイスの全ての面を「6」に書き換える';
-    if (base.id === 'tower') silver.desc = '任意のダイス1個の面を2つ消滅させる';
-    if (base.id === 'star') silver.desc = '任意のダイス1個の全ての面にGlass強化を付与';
-    if (base.id === 'world') silver.desc = '任意のダイス1個の全ての面にGold強化を付与';
-    if (base.id === 'magician') silver.desc = '任意のダイス1個の全ての面にMult強化を付与';
-    if (base.id === 'priestess') silver.desc = '任意のダイス1個の全ての面にBonus強化を付与';
-    if (base.id === 'emperor') silver.desc = '全ダイスの全ての面にGold強化を付与';
-    if (base.id === 'hermit') silver.desc = '任意のダイス1個の全ての面を最大面にし、そのダイスの出目も最大面にする';
-    if (base.id === 'fortune') silver.desc = '全ダイスを振り直し、さらにリロール回数を2回復';
-    if (base.id === 'justice') silver.desc = '所持Neaを半分にし、このハンドの倍率 +20';
-    if (base.id === 'judgement') silver.desc = '残りハンドと最大ハンドが2つ増える';
-    if (base.id === 'devil') silver.desc = '任意のダイス1個を削除し、代わりに +15 Nea';
-    if (base.id === 'fool') silver.desc = 'リロール回数を全回復する';
+    if (base.id === 'sun') {
+        silver.desc = '全ダイスの全ての面を最大面にし、さらに全面にGlass強化を付与する';
+        silver.targetType = 'all_dice_max_glass';
+    }
+    if (base.id === 'moon') {
+        silver.desc = '全ダイスの全ての面を「6」に書き換える';
+        silver.targetType = 'all_faces_to_six';
+    }
+    if (base.id === 'tower') {
+        silver.desc = '任意のダイス1個の面を2つ消滅させる';
+        silver.targetType = 'die_two_faces_remove';
+    }
+    if (base.id === 'star') {
+        silver.desc = '任意のダイス1個の全ての面にGlass強化を付与';
+        silver.targetType = 'die_all_enh_glass';
+    }
+    if (base.id === 'world') {
+        silver.desc = '任意のダイス1個の全ての面にGold強化を付与';
+        silver.targetType = 'die_all_enh_gold';
+    }
+    if (base.id === 'magician') {
+        silver.desc = '任意のダイス1個の全ての面にMult強化を付与';
+        silver.targetType = 'die_all_enh_mult';
+    }
+    if (base.id === 'priestess') {
+        silver.desc = '任意のダイス1個の全ての面にBonus強化を付与';
+        silver.targetType = 'die_all_enh_bonus';
+    }
+    if (base.id === 'emperor') {
+        silver.desc = '全ダイスの全ての面にGold強化を付与';
+        silver.targetType = 'all_enh_bonus';
+    }
+    if (base.id === 'hermit') {
+        silver.desc = '任意のダイス1個の全ての面を最大面にし、さらに全面にMult強化を付与する';
+        silver.targetType = 'die_all_max_mult';
+    }
+    if (base.id === 'fortune') {
+        silver.desc = '全ダイスを振り直し、さらにリロール回数を2回復';
+        silver.targetType = 'reroll_all';
+    }
+    if (base.id === 'justice') {
+        silver.desc = '所持Neaを半分にし、このハンドの倍率 +20';
+        silver.targetType = 'nea_trade';
+    }
+    if (base.id === 'judgement') {
+        silver.desc = '残りハンドと最大ハンドが2つ増える';
+        silver.targetType = 'extra_hand';
+    }
+    if (base.id === 'devil') {
+        silver.desc = '任意のダイス1個を削除し、代わりに +15 Nea';
+        silver.targetType = 'die_remove';
+    }
+    if (base.id === 'fool') {
+        silver.desc = 'リロール回数を全回復する';
+        silver.targetType = 'reroll_restore';
+    }
     return silver;
 }
 
@@ -2048,6 +2091,13 @@ function useTarotImmediate(tarotData) {
                 }
             });
             return true;
+        case 'all_dice_max_glass':
+            gameState.dice.forEach(die => {
+                const maxVal = Math.max(...die.faces);
+                die.faces = die.faces.map(() => maxVal);
+                die.enhancements = die.faces.map(() => 'glass');
+            });
+            return true;
         case 'all_faces_to_six':
             if (!isSilver) return false;
             gameState.dice.forEach(die => {
@@ -2093,12 +2143,46 @@ function executeTarotOnDie(tarotData, dieIndex) {
     const die = gameState.dice[dieIndex];
     if (!def || !die) return false;
     switch (def.targetType) {
-        case 'die_all_max':
-            die.faces = die.faces.map(() => die.faces.length);
+        case 'die_all_max': {
+            const maxVal = Math.max(...die.faces);
+            die.faces = die.faces.map(() => maxVal);
             if (isSilver) die.currentFaceIndex = die.faces.length - 1;
             return true;
+        }
+        case 'die_all_max_mult': {
+            const maxVal = Math.max(...die.faces);
+            die.faces = die.faces.map(() => maxVal);
+            die.enhancements = die.faces.map(() => 'mult');
+            return true;
+        }
         case 'die_all_six':
             die.faces = die.faces.map(() => 6);
+            return true;
+        case 'die_two_faces_remove': {
+            if (die.faces.length <= 2) {
+                alert('面が3つ以上のダイスを選んでください（最低1面残す必要があります）。');
+                return false;
+            }
+            for (let k = 0; k < 2; k++) {
+                const rIdx = Math.floor(Math.random() * die.faces.length);
+                die.faces.splice(rIdx, 1);
+                die.enhancements.splice(rIdx, 1);
+            }
+            if (die.currentFaceIndex >= die.faces.length) die.currentFaceIndex = die.faces.length - 1;
+            if (die.currentFaceIndex < 0) die.currentFaceIndex = 0;
+            return true;
+        }
+        case 'die_all_enh_glass':
+            die.enhancements = die.faces.map(() => 'glass');
+            return true;
+        case 'die_all_enh_gold':
+            die.enhancements = die.faces.map(() => 'gold');
+            return true;
+        case 'die_all_enh_mult':
+            die.enhancements = die.faces.map(() => 'mult');
+            return true;
+        case 'die_all_enh_bonus':
+            die.enhancements = die.faces.map(() => 'bonus');
             return true;
         case 'die_remove': {
             if (gameState.dice.length <= GAME_CONFIG.MIN_DICE_COUNT) {
@@ -2261,13 +2345,55 @@ function openSilverPackModal(entry) {
     els.silverPackDesc.textContent = `レリック・タロット・秘伝書の超上位互換3候補から1つを選べます。選ばずにNea化する場合は +${sellBack} Nea に変換されます。`;
     els.silverPackSellBtn.textContent = `選ばずにNea化する（+${sellBack} Nea）`;
     els.silverPackChoices.innerHTML = '';
+
     choices.forEach((choice, idx) => {
+        if (choice.kind === 'silver_tarot' && choice.def) {
+            const def = choice.def;
+            const imgSrc = resolveTarotImgSrc(def.baseId || def.id);
+            const card = document.createElement('div');
+            card.className = 'pack-tarot-art-slot is-silver-inverted';
+            card.innerHTML = `
+                <div class="tarot-hover-tip">
+                    <div class="tip-header">★ SILVER TAROT（裏タロット）★</div>
+                    <div class="tip-name">${choice.label}</div>
+                    <div class="tip-desc">${choice.desc}</div>
+                    <div class="tip-action ready">もう一度タップで獲得</div>
+                </div>
+                <div class="tarot-art-frame">
+                    <img src="${imgSrc}" alt="${choice.label}"
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <div class="tarot-art-fallback" style="display:none;">
+                        <span class="fb-icon">${choice.icon}</span>
+                        <span class="fb-name">${choice.label}</span>
+                    </div>
+                </div>
+            `;
+
+            card.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isSelected = card.classList.contains('is-selected');
+                document.querySelectorAll('.pack-tarot-art-slot.is-selected, .silver-pack-card.is-selected').forEach(el => {
+                    if (el !== card) el.classList.remove('is-selected');
+                });
+                if (!isSelected) {
+                    card.classList.add('is-selected');
+                    if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
+                } else {
+                    pickSilverPackChoice(idx);
+                }
+            });
+
+            els.silverPackChoices.appendChild(card);
+            return;
+        }
+
+        // 裏レリック・裏秘伝書は従来のカード表示
         const card = document.createElement('div');
         card.className = 'dice-pack-card silver-pack-card';
         card.innerHTML = `
             <div class="dice-pack-icon">${choice.icon}</div>
             <div class="dice-pack-name">${choice.label}</div>
-            <div class="dice-pack-sub">${choice.kind === 'silver_relic' ? '裏レリック' : (choice.kind === 'silver_tarot' ? '裏タロット' : '裏秘伝書')}</div>
+            <div class="dice-pack-sub">${choice.kind === 'silver_relic' ? '裏レリック' : '裏秘伝書'}</div>
             <div class="dice-pack-effect">${choice.desc}</div>
             <button class="btn btn-gold silver-pack-pick-btn" data-choice-idx="${idx}">この裏を選ぶ</button>
         `;
@@ -2322,7 +2448,7 @@ function openTarotTargetModal(tarotIndex) {
     const def = deck ? getTarotDefForOwned(deck) : null;
     if (!def) return;
 
-    const isImmediate = ['all_dice_max','all_faces_to_six','all_enh_bonus','reroll_all','nea_trade','extra_hand','reroll_restore'].includes(def.targetType);
+    const isImmediate = ['all_dice_max','all_dice_max_glass','all_faces_to_six','all_enh_bonus','reroll_all','nea_trade','extra_hand','reroll_restore'].includes(def.targetType);
     if (isImmediate) {
         if (useTarotImmediate(deck)) {
             removeTarotAt(tarotIndex);
@@ -2334,13 +2460,36 @@ function openTarotTargetModal(tarotIndex) {
         return;
     }
 
-    pendingTarotUse = { tarotIndex, tarotData: deck };
+    pendingTarotUse = { tarotIndex, tarotData: deck, selectedDieIdx: null, selectedFaceIndices: [] };
     els.tarotTargetTitle.textContent = `タロット「${def.name}」`;
-    els.tarotTargetDesc.textContent = def.desc + ' — 対象を選んでください。';
+    els.tarotTargetDesc.textContent = def.desc + (def.targetType === 'die_two_faces_remove' ? ' — 同じダイスから消滅させる面を2つ選んでください。' : ' — 対象を選んでください。');
     els.tarotTargetBody.innerHTML = '';
+
+    const dieTargetTypes = [
+        'die_all_max', 'die_all_max_mult', 'die_all_six', 'die_remove',
+        'die_all_enh_glass', 'die_all_enh_gold', 'die_all_enh_mult', 'die_all_enh_bonus'
+    ];
 
     const list = document.createElement('div');
     list.className = 'forge-dice-list';
+
+    // 裏塔（2面選択モード）用の確定ボタンを最上部に用意
+    let confirmTwoBtn = null;
+    if (def.targetType === 'die_two_faces_remove') {
+        confirmTwoBtn = document.createElement('button');
+        confirmTwoBtn.className = 'btn btn-gold';
+        confirmTwoBtn.style.width = '100%';
+        confirmTwoBtn.style.marginBottom = '10px';
+        confirmTwoBtn.disabled = true;
+        confirmTwoBtn.textContent = '消滅させる面を2つ選択してください（0 / 2）';
+        confirmTwoBtn.onclick = () => {
+            if (pendingTarotUse && pendingTarotUse.selectedDieIdx !== null && pendingTarotUse.selectedFaceIndices.length === 2) {
+                executeSilverTowerTwoFaces(pendingTarotUse.selectedDieIdx, pendingTarotUse.selectedFaceIndices);
+            }
+        };
+        els.tarotTargetBody.appendChild(confirmTwoBtn);
+    }
+
     gameState.dice.forEach((die, dIdx) => {
         const row = document.createElement('div');
         row.className = 'forge-die-row';
@@ -2349,10 +2498,12 @@ function openTarotTargetModal(tarotIndex) {
         label.textContent = `Die #${dIdx + 1}（${getDieKindLabel(die)}）`;
         row.appendChild(label);
 
-        if (def.targetType === 'die_all_max' || def.targetType === 'die_all_six' || def.targetType === 'die_remove') {
+        if (dieTargetTypes.includes(def.targetType)) {
             const btn = document.createElement('button');
             btn.className = 'btn btn-gold';
-            btn.textContent = def.targetType === 'die_remove' ? 'このダイスを削除して +8 Nea' : 'このダイスに適用';
+            btn.textContent = def.targetType === 'die_remove'
+                ? `このダイスを削除して +${def.isSilver ? 15 : 8} Nea`
+                : 'このダイスに適用';
             btn.onclick = () => confirmTarotTarget(dIdx, null);
             row.appendChild(btn);
         } else {
@@ -2362,8 +2513,48 @@ function openTarotTargetModal(tarotIndex) {
                 const btn = document.createElement('button');
                 const enh = die.enhancements[fIdx];
                 btn.className = `forge-face-btn ${enh ? 'enh-' + enh : ''}`;
+                btn.dataset.dieIdx = dIdx;
+                btn.dataset.faceIdx = fIdx;
                 btn.innerHTML = `<span>${val}</span>${enh ? `<small>${FACE_ENHANCEMENTS[enh].badge}</small>` : ''}`;
-                btn.onclick = () => confirmTarotTarget(dIdx, fIdx);
+
+                if (def.targetType === 'die_two_faces_remove') {
+                    btn.onclick = () => {
+                        if (die.faces.length <= 2) {
+                            alert('面が3つ以上のダイスを選んでください（最低1面残す必要があります）。');
+                            return;
+                        }
+                        // 別のダイスをクリックした場合は選択をリセットしてそのダイスに切り替え
+                        if (pendingTarotUse.selectedDieIdx !== dIdx) {
+                            pendingTarotUse.selectedDieIdx = dIdx;
+                            pendingTarotUse.selectedFaceIndices = [];
+                        }
+                        const pos = pendingTarotUse.selectedFaceIndices.indexOf(fIdx);
+                        if (pos >= 0) {
+                            pendingTarotUse.selectedFaceIndices.splice(pos, 1);
+                        } else {
+                            if (pendingTarotUse.selectedFaceIndices.length >= 2) {
+                                pendingTarotUse.selectedFaceIndices.shift();
+                            }
+                            pendingTarotUse.selectedFaceIndices.push(fIdx);
+                        }
+                        // 全ボタンの選択ハイライト更新
+                        list.querySelectorAll('.forge-face-btn').forEach(b => {
+                            const bd = Number(b.dataset.dieIdx);
+                            const bf = Number(b.dataset.faceIdx);
+                            const active = bd === pendingTarotUse.selectedDieIdx && pendingTarotUse.selectedFaceIndices.includes(bf);
+                            b.style.outline = active ? '2px solid #00f0ff' : '';
+                            b.style.boxShadow = active ? '0 0 12px rgba(0, 240, 255, 0.85)' : '';
+                            b.style.transform = active ? 'translateY(-2px)' : '';
+                        });
+                        const cnt = pendingTarotUse.selectedFaceIndices.length;
+                        confirmTwoBtn.disabled = cnt !== 2;
+                        confirmTwoBtn.textContent = cnt === 2
+                            ? `選択した2面を消滅させる（Die #${dIdx + 1}）`
+                            : `消滅させる面を2つ選択してください（${cnt} / 2）`;
+                    };
+                } else {
+                    btn.onclick = () => confirmTarotTarget(dIdx, fIdx);
+                }
                 facesRow.appendChild(btn);
             });
             row.appendChild(facesRow);
@@ -2372,6 +2563,39 @@ function openTarotTargetModal(tarotIndex) {
     });
     els.tarotTargetBody.appendChild(list);
     els.tarotTargetModal.classList.remove('hidden');
+}
+
+// 裏塔：選んだダイスの指定2面を消滅させる実行関数
+function executeSilverTowerTwoFaces(dieIndex, faceIndices) {
+    if (!pendingTarotUse) return;
+    const { tarotIndex, tarotData } = pendingTarotUse;
+    const def = getTarotDefForOwned(tarotData);
+    const die = gameState.dice[dieIndex];
+    if (!def || !die || !Array.isArray(faceIndices) || faceIndices.length !== 2) return;
+    if (die.faces.length <= 2) {
+        alert('面が3つ以上のダイスを選んでください。');
+        return;
+    }
+
+    // インデックスがズレないよう大きい方から降順で削除する
+    const sorted = [...faceIndices].sort((a, b) => b - a);
+    sorted.forEach(fIdx => {
+        if (fIdx >= 0 && fIdx < die.faces.length) {
+            die.faces.splice(fIdx, 1);
+            die.enhancements.splice(fIdx, 1);
+            if (die.currentFaceIndex > fIdx) die.currentFaceIndex -= 1;
+        }
+    });
+    if (die.currentFaceIndex >= die.faces.length) die.currentFaceIndex = die.faces.length - 1;
+    if (die.currentFaceIndex < 0) die.currentFaceIndex = 0;
+
+    removeTarotAt(tarotIndex);
+    pendingTarotUse = null;
+    els.tarotTargetModal.classList.add('hidden');
+    sfx.playBuy();
+    renderAll();
+    saveGame();
+    flashBanner(`タロット「${def.name}」で2面を消滅させました`);
 }
 
 function confirmTarotTarget(dieIndex, faceIndex) {
@@ -2417,17 +2641,43 @@ function openTarotPackModal(entry) {
     els.tarotPackDesc.textContent = `3枚の候補から1枚を選んで所持します（残り ${Math.max(0, (GAME_CONFIG.MAX_TAROT_SLOTS || 3) - gameState.tarots.length)} 枠）。選ばずにNea化する場合は +${sellBack} Nea に変換されます。`;
     els.tarotPackSellBtn.textContent = `選ばずにNea化する（+${sellBack} Nea）`;
     els.tarotPackChoices.innerHTML = '';
+
     choices.forEach((def, idx) => {
+        const imgSrc = resolveTarotImgSrc(def.baseId || def.id);
         const card = document.createElement('div');
-        card.className = 'dice-pack-card tarot-pack-card';
+        card.className = 'pack-tarot-art-slot';
         card.innerHTML = `
-            <div class="dice-pack-icon">${def.icon}</div>
-            <div class="dice-pack-name">${def.name}</div>
-            <div class="dice-pack-effect">${def.desc}</div>
-            <div class="dice-pack-sub">売却 +${def.sellBack} Nea</div>
-            <button class="btn btn-play tarot-pack-pick-btn" data-choice-idx="${idx}">このタロットを選ぶ</button>
+            <div class="tarot-hover-tip">
+                <div class="tip-header">TAROT // 売却 +${def.sellBack} Nea</div>
+                <div class="tip-name">${def.name}</div>
+                <div class="tip-desc">${def.desc}</div>
+                <div class="tip-action ready">もう一度タップで獲得</div>
+            </div>
+            <div class="tarot-art-frame">
+                <img src="${imgSrc}" alt="${def.name}"
+                     onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                <div class="tarot-art-fallback" style="display:none;">
+                    <span class="fb-icon">${def.icon}</span>
+                    <span class="fb-name">${def.name}</span>
+                </div>
+            </div>
         `;
-        card.querySelector('.tarot-pack-pick-btn').addEventListener('click', () => pickTarotPackChoice(idx));
+
+        // 1タップで説明表示、2タップで獲得
+        card.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isSelected = card.classList.contains('is-selected');
+            document.querySelectorAll('.pack-tarot-art-slot.is-selected').forEach(el => {
+                if (el !== card) el.classList.remove('is-selected');
+            });
+            if (!isSelected) {
+                card.classList.add('is-selected');
+                if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
+            } else {
+                pickTarotPackChoice(idx);
+            }
+        });
+
         els.tarotPackChoices.appendChild(card);
     });
     els.tarotPackModal.classList.remove('hidden');
@@ -2967,6 +3217,20 @@ function renderRelicsBar() {
     setupDragReorder(els.relicsBar, '.relic-card', moveRelic);
 }
 
+// タロットIDから画像ファイル名（images/tarot_〇〇.png）を解決する共通関数
+function resolveTarotImgSrc(rawId) {
+    let clean = String(rawId || '').replace(/^silver_/, '').replace(/^tarot_/, '');
+    return `images/tarot_${clean}.png`;
+}
+
+// 裏タロット（シルバーパック産）かどうか判定する共通関数
+function checkIsSilverTarot(slotOrDef) {
+    if (!slotOrDef) return false;
+    if (slotOrDef.isSilver || slotOrDef.isSilverTarot || slotOrDef.kind === 'silver_tarot') return true;
+    const idStr = String(slotOrDef.id || slotOrDef.tarotId || '');
+    return idStr.startsWith('silver_');
+}
+
 function renderTarotsBar() {
     if (!els.tarotsBar) return;
     els.tarotsBar.innerHTML = '';
@@ -2984,34 +3248,58 @@ function renderTarotsBar() {
         }
         const def = getTarotDefForOwned(slotData);
         if (!def) continue;
+        const isSilver = checkIsSilverTarot(slotData) || checkIsSilverTarot(def);
+        const baseId = def.baseId || slotData.baseId || def.id || slotData.id;
+        const imgSrc = resolveTarotImgSrc(baseId);
+
         const card = document.createElement('div');
-        card.className = 'tarot-card';
+        card.className = `owned-tarot-art-slot ${isSilver ? 'is-silver-inverted' : ''}`;
         card.dataset.tarotIdx = i;
         card.innerHTML = `
-            <div class="tarot-icon">${def.icon}</div>
-            <div class="tarot-name">${def.name}</div>
-            <div class="tarot-desc">${def.desc}</div>
-            <div class="tarot-actions">
-                <button class="btn btn-gold tarot-use-btn">使う</button>
-                <button class="btn btn-secondary tarot-sell-btn">売 +${def.sellBack}N</button>
+            <div class="tarot-hover-tip owned-tip">
+                <div class="tip-header">${isSilver ? '★ SILVER TAROT ★' : 'TAROT'}</div>
+                <div class="tip-name">${def.name}</div>
+                <div class="tip-desc">${def.desc}</div>
+                <div class="owned-tip-actions">
+                    <button class="btn btn-gold tarot-use-btn">使う</button>
+                    <button class="btn btn-secondary tarot-sell-btn">売 +${def.sellBack}N</button>
+                </div>
+            </div>
+            <div class="tarot-art-frame">
+                <img src="${imgSrc}" alt="${def.name}"
+                     onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                <div class="tarot-art-fallback" style="display:none;">
+                    <span class="fb-icon">${def.icon}</span>
+                    <span class="fb-name">${def.name}</span>
+                </div>
             </div>
         `;
-        card.querySelector('.tarot-use-btn').addEventListener('click', () => openTarotTargetModal(i));
-        card.querySelector('.tarot-sell-btn').addEventListener('click', (e) => { e.stopPropagation(); sellTarotAt(i); });
-        card.addEventListener('mouseenter', (e) => {
-            els.tooltip.innerHTML = `<div class="tooltip-title">${def.icon} ${def.name}</div><div>${def.desc}</div><div style="margin-top:4px">売却: +${def.sellBack} Nea</div>`;
-            els.tooltip.classList.remove('hidden');
-            moveTooltip(e);
+
+        card.querySelector('.tarot-use-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            openTarotTargetModal(i);
         });
-        card.addEventListener('mousemove', moveTooltip);
-        card.addEventListener('mouseleave', hideTooltipUnlessPinned);
+        card.querySelector('.tarot-sell-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            sellTarotAt(i);
+        });
+
+        // 1タップで黒説明表示、2タップで使用モーダルを開く
         card.addEventListener('click', (e) => {
-            if (e.target.closest('.tarot-use-btn') || e.target.closest('.tarot-sell-btn')) return;
-            els.tooltip.innerHTML = `<div class="tooltip-title">${def.icon} ${def.name}</div><div>${def.desc}</div><div style="margin-top:4px">売却: +${def.sellBack} Nea</div>`;
-            els.tooltip.classList.remove('hidden');
-            moveTooltip(e);
-            tooltipPinned = true;
+            if (e.target.closest('button')) return;
+            e.stopPropagation();
+            const isSelected = card.classList.contains('is-selected');
+            document.querySelectorAll('.owned-tarot-art-slot.is-selected').forEach(el => {
+                if (el !== card) el.classList.remove('is-selected');
+            });
+            if (!isSelected) {
+                card.classList.add('is-selected');
+                if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
+            } else {
+                openTarotTargetModal(i);
+            }
         });
+
         els.tarotsBar.appendChild(card);
     }
 }
@@ -3156,33 +3444,61 @@ function renderShop() {
         els.skipBlindReward.textContent = skipInfo.label;
     }
 
-    // Relics & Tarots shelf（レリックとタロット単品を同じ棚に描く）
+    // Relics shelf と Tarots shelf を分離して描画
     if (els.shopRelicsList) els.shopRelicsList.innerHTML = '';
+    if (els.shopTarotSinglesList) els.shopTarotSinglesList.innerHTML = '';
+
+    let hasTarotSingle = false;
     gameState.shop.relics.forEach(entry => {
         if (entry.kind === 'tarot_single') {
+            hasTarotSingle = true;
             const tpl = entry.template;
             if (!tpl) return;
             const price = getDiscountedCost(tpl.cost);
             const tarotFull = gameState.tarots.length >= (GAME_CONFIG.MAX_TAROT_SLOTS || 3);
             const canBuyTarot = !entry.sold && gameState.nea >= price && !tarotFull;
+            const cleanName = tpl.name.replace('タロット「', '').replace('」', '');
+            const statusText = entry.sold ? 'SOLD OUT' : (tarotFull ? '所持上限' : (gameState.nea < price ? 'Nea不足' : 'もう一度タップで購入'));
+
             const tarotCard = document.createElement('div');
-            tarotCard.className = `shop-card tarot-shop-card ${entry.sold ? 'sold-out' : ''}`;
+            tarotCard.className = `shop-tarot-art-slot ${entry.sold ? 'sold-out' : ''} ${canBuyTarot ? '' : 'cant-buy'}`;
             tarotCard.innerHTML = `
-                <div>
-                    <div class="shop-card-top">
-                        <span class="shop-card-icon">${tpl.icon}</span>
-                        <span class="shop-card-price">${entry.sold ? 'SOLD' : `${price} Nea`}</span>
-                    </div>
-                    <div class="shop-card-type">TAROT</div>
-                    <div class="shop-card-name">${tpl.name.replace('タロット「', '').replace('」', '')}</div>
-                    <p class="shop-card-desc">${tpl.desc}</p>
+                <div class="tarot-hover-tip">
+                    <div class="tip-header">TAROT // ${price} Nea</div>
+                    <div class="tip-name">${cleanName}</div>
+                    <div class="tip-desc">${tpl.desc}</div>
+                    <div class="tip-action ${canBuyTarot ? 'ready' : ''}">${statusText}</div>
                 </div>
-                <button class="btn btn-gold" ${canBuyTarot ? '' : 'disabled'}>
-                    ${entry.sold ? '売却済み' : (tarotFull ? '所持上限' : '購入する')}
-                </button>
+                <div class="tarot-art-frame">
+                    <img src="images/${String(tpl.id).startsWith('tarot_') ? tpl.id : 'tarot_' + tpl.id}.png" alt="${cleanName}"
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <div class="tarot-art-fallback" style="display:none;">
+                        <span class="fb-icon">${tpl.icon}</span>
+                        <span class="fb-name">${cleanName}</span>
+                    </div>
+                    <div class="tarot-price-tag">${entry.sold ? 'SOLD' : `${price} Nea`}</div>
+                </div>
             `;
-            tarotCard.querySelector('button').addEventListener('click', () => buyShopTarotSingle(entry.uid));
-            if (els.shopRelicsList) els.shopRelicsList.appendChild(tarotCard);
+
+            // 1回目タップで説明表示（選択状態）、2回目タップで購入実行
+            tarotCard.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (entry.sold) return;
+                const isSelected = tarotCard.classList.contains('is-selected');
+                document.querySelectorAll('.shop-tarot-art-slot.is-selected').forEach(el => {
+                    if (el !== tarotCard) el.classList.remove('is-selected');
+                });
+                if (!isSelected) {
+                    tarotCard.classList.add('is-selected');
+                    if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
+                } else {
+                    if (canBuyTarot) {
+                        buyShopTarotSingle(entry.uid);
+                    }
+                }
+            });
+
+            if (els.shopTarotSinglesList) els.shopTarotSinglesList.appendChild(tarotCard);
             return;
         }
         const r = entry.relicData;
@@ -3210,6 +3526,11 @@ function renderShop() {
         card.querySelector('button').addEventListener('click', () => buyShopRelic(entry.uid));
         els.shopRelicsList.appendChild(card);
     });
+
+    if (els.shopTarotSinglesList) {
+        const shelf = els.shopTarotSinglesList.closest('.shop-shelf');
+        if (shelf) shelf.style.display = hasTarotSingle ? '' : 'none';
+    }
 
     // Upgrades shelf
     els.shopUpgradesList.innerHTML = '';
