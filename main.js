@@ -522,6 +522,8 @@ const els = {
     shopRerollBtn: document.getElementById('shop-reroll-btn'),
     shopRerollCost: document.getElementById('shop-reroll-cost'),
     nextBlindBtn: document.getElementById('next-blind-btn'),
+    skipBlindBtn: document.getElementById('skip-blind-btn'),
+    skipBlindReward: document.getElementById('skip-blind-reward'),
     shopRelicsList: document.getElementById('shop-relics-list'),
     shopUpgradesList: document.getElementById('shop-upgrades-list'),
     shopPacksList: document.getElementById('shop-packs-list'),
@@ -3146,6 +3148,13 @@ function renderShop() {
     const rerollPrice = getDiscountedCost(gameState.shop.rerollCost);
     els.shopRerollCost.textContent = `${rerollPrice} Nea`;
     els.shopRerollBtn.disabled = gameState.nea < rerollPrice;
+    
+    // Skip Blind ボタンの表示と有効/無効切り替え
+    if (els.skipBlindBtn && els.skipBlindReward) {
+        const skipInfo = getNextBlindSkipInfo();
+        els.skipBlindBtn.disabled = !skipInfo.canSkip;
+        els.skipBlindReward.textContent = skipInfo.label;
+    }
 
     // Relics & Tarots shelf（レリックとタロット単品を同じ棚に描く）
     if (els.shopRelicsList) els.shopRelicsList.innerHTML = '';
@@ -3568,6 +3577,8 @@ els.nextRoundBtn.addEventListener('click', handleNextRoundFromResult);
 
 els.shopRerollBtn.addEventListener('click', handleShopReroll);
 els.nextBlindBtn.addEventListener('click', handleNextBlindFromShop);
+if (els.skipBlindBtn) els.skipBlindBtn.addEventListener('click', handleSkipBlindFromShop);
+
 
 els.forgeCancelBtn.addEventListener('click', () => {
     sfx.playClick();
@@ -3583,3 +3594,44 @@ els.endlessBtn.addEventListener('click', enterEndlessMode);
 applySettings();
 refreshMenuResumeVisibility();
 refreshMenuLevelUI();
+
+function getNextBlindSkipInfo() {
+    let nextAnte = gameState.ante;
+    let nextIndex = gameState.blindIndex < 2 ? gameState.blindIndex + 1 : 0;
+    if (gameState.blindIndex >= 2) {
+        nextAnte++;
+    }
+
+    if (nextIndex === 2) {
+        return { canSkip: false, reward: 0, label: 'BOSS不可' };
+    }
+    if (nextAnte === 1 && nextIndex === 0) {
+        return { canSkip: false, reward: 0, label: '初回不可' };
+    }
+
+    const reward = nextIndex === 0 ? 3 : 5;
+    return { canSkip: true, reward, label: `+${reward} Nea` };
+}
+
+function handleSkipBlindFromShop() {
+    const info = getNextBlindSkipInfo();
+    if (!info.canSkip) return;
+
+    sfx.playClick();
+    if (gameState.blindIndex < 2) {
+        gameState.blindIndex++;
+    } else {
+        gameState.blindIndex = 0;
+        gameState.ante++;
+        pickBossForCurrentAnte();
+    }
+
+    gameState.nea += info.reward;
+    if (typeof generateShopItems === 'function') {
+        generateShopItems();
+    } else if (typeof openShop === 'function') {
+        openShop();
+        return;
+    }
+    renderAll();
+}

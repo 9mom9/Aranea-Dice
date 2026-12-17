@@ -1031,7 +1031,7 @@ html, body {
     background: linear-gradient(160deg, #ffffff 0%, #e4e9ef 100%);
     border: 3px solid #c3ccd6;
     box-shadow: 0 8px 0 #9aa6b2, 0 14px 24px rgba(0, 0, 0, 0.48);
-    padding: 12px;
+    padding: 13%;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     grid-template-rows: repeat(3, 1fr);
@@ -1261,16 +1261,20 @@ html, body {
 
 /* Pips */
 .pip {
-    width: 14px;
-    height: 14px;
+    width: 17cqw;
+    height: 17cqw;
+    max-width: 15px;
+    max-height: 15px;
     border-radius: 50%;
     background: #1d2630;
     box-shadow: inset 0 2px 2px rgba(0, 0, 0, 0.45);
 }
 
 .pip.pip-one {
-    width: 18px;
-    height: 18px;
+    width: 23cqw;
+    height: 23cqw;
+    max-width: 20px;
+    max-height: 20px;
     background: #d92b3a;
 }
 
@@ -2715,4 +2719,20 @@ body {
     font-size: 0.72rem;
     color: #ff3ec8;
     text-shadow: 0 0 8px rgba(255, 62, 200, 0.55);
+}
+/* Skip Blind ボタン（ネオングリーン） */
+.btn-skip {
+    background: linear-gradient(135deg, #059669, #10b981);
+    border: 1px solid #6ee7b7;
+    color: #fff;
+    box-shadow: 0 4px 0 #065f46, 0 0 14px rgba(16, 185, 129, 0.45);
+}
+.btn-skip:hover:not(:disabled) {
+    background: linear-gradient(135deg, #10b981, #34d399);
+    box-shadow: 0 4px 0 #065f46, 0 0 20px rgba(52, 211, 153, 0.75);
+}
+.btn-skip:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    box-shadow: none;
 }
