@@ -2465,6 +2465,11 @@ function openTarotTargetModal(tarotIndex) {
     els.tarotTargetDesc.textContent = def.desc + (def.targetType === 'die_two_faces_remove' ? ' — 同じダイスから消滅させる面を2つ選んでください。' : ' — 対象を選んでください。');
     els.tarotTargetBody.innerHTML = '';
 
+    const infoBar = document.createElement('div');
+    infoBar.className = 'tarot-target-infobar';
+    infoBar.innerHTML = '💡 面や刻印バッジにカーソルを合わせると効果詳細を確認できます（シアン枠＝現在の出目）';
+    els.tarotTargetBody.appendChild(infoBar);
+
     const dieTargetTypes = [
         'die_all_max', 'die_all_max_mult', 'die_all_six', 'die_remove',
         'die_all_enh_glass', 'die_all_enh_gold', 'die_all_enh_mult', 'die_all_enh_bonus'
@@ -2473,13 +2478,12 @@ function openTarotTargetModal(tarotIndex) {
     const list = document.createElement('div');
     list.className = 'forge-dice-list';
 
-    // 裏塔（2面選択モード）用の確定ボタンを最上部に用意
     let confirmTwoBtn = null;
     if (def.targetType === 'die_two_faces_remove') {
         confirmTwoBtn = document.createElement('button');
         confirmTwoBtn.className = 'btn btn-gold';
         confirmTwoBtn.style.width = '100%';
-        confirmTwoBtn.style.marginBottom = '10px';
+        confirmTwoBtn.style.marginBottom = '8px';
         confirmTwoBtn.disabled = true;
         confirmTwoBtn.textContent = '消滅させる面を2つ選択してください（0 / 2）';
         confirmTwoBtn.onclick = () => {
@@ -2492,38 +2496,65 @@ function openTarotTargetModal(tarotIndex) {
 
     gameState.dice.forEach((die, dIdx) => {
         const row = document.createElement('div');
-        row.className = 'forge-die-row';
+        row.className = 'forge-die-row tarot-rich-die-row';
+
         const label = document.createElement('div');
         label.className = 'forge-die-label';
-        label.textContent = `Die #${dIdx + 1}（${getDieKindLabel(die)}）`;
+        const curVal = die.faces[die.currentFaceIndex] ?? '?';
+        const pDef = (die.passiveDie && typeof DIE_PASSIVES !== 'undefined') ? DIE_PASSIVES[die.passiveDie] : null;
+        label.innerHTML = `
+            <strong>Die #${dIdx + 1}</strong>（${getDieKindLabel(die)}）
+            <span class="cur-face-pill">現在出目: ${curVal}${die.held ? ' [HOLD]' : ''}</span>
+            ${pDef ? `<span class="stamp-pill" data-passive="${die.passiveDie}">🔮 刻印: ${pDef.name}</span>` : ''}
+        `;
+        if (pDef) {
+            const stampEl = label.querySelector('.stamp-pill');
+            const showStampInfo = () => { infoBar.innerHTML = `<strong>Die #${dIdx + 1}</strong> — ${getDiePassiveDetailText(die.passiveDie)}`; };
+            stampEl.addEventListener('mouseenter', showStampInfo);
+            stampEl.addEventListener('click', (e) => { e.stopPropagation(); showStampInfo(); });
+        }
         row.appendChild(label);
 
-        if (dieTargetTypes.includes(def.targetType)) {
-            const btn = document.createElement('button');
-            btn.className = 'btn btn-gold';
-            btn.textContent = def.targetType === 'die_remove'
-                ? `このダイスを削除して +${def.isSilver ? 15 : 8} Nea`
-                : 'このダイスに適用';
-            btn.onclick = () => confirmTarotTarget(dIdx, null);
-            row.appendChild(btn);
+        const facesRow = document.createElement('div');
+        facesRow.className = 'forge-faces-row';
+        const isDieSelectMode = dieTargetTypes.includes(def.targetType);
+
+        if (die.faces.length > 20) {
+            const note = document.createElement('div');
+            note.className = 'forge-die-label';
+            note.style.opacity = '0.8';
+            note.textContent = `※多面ダイス（1〜${die.faces.length}面）`;
+            facesRow.appendChild(note);
         } else {
-            const facesRow = document.createElement('div');
-            facesRow.className = 'forge-faces-row';
             die.faces.forEach((val, fIdx) => {
                 const btn = document.createElement('button');
+                btn.type = 'button';
                 const enh = die.enhancements[fIdx];
-                btn.className = `forge-face-btn ${enh ? 'enh-' + enh : ''}`;
+                const isCurrent = fIdx === die.currentFaceIndex;
+                btn.className = `forge-face-btn ${enh ? 'enh-' + enh : ''} ${isCurrent ? 'is-current-face' : ''} ${isDieSelectMode ? 'preview-only-face' : ''}`;
                 btn.dataset.dieIdx = dIdx;
                 btn.dataset.faceIdx = fIdx;
-                btn.innerHTML = `<span>${val}</span>${enh ? `<small>${FACE_ENHANCEMENTS[enh].badge}</small>` : ''}`;
+                btn.innerHTML = `
+                    ${isCurrent ? '<span class="now-dot">NOW</span>' : ''}
+                    <span>${val}</span>
+                    ${enh ? `<small>${FACE_ENHANCEMENTS[enh].badge}</small>` : '<small style="opacity:0.45;">通常</small>'}
+                `;
 
-                if (def.targetType === 'die_two_faces_remove') {
+                const showFaceInfo = () => {
+                    infoBar.innerHTML = `<strong>Die #${dIdx + 1} の ${fIdx + 1}面目（出目: ${val}）</strong> — ${getFaceEnhDetailText(enh)}${isCurrent ? ' 【現在表に出ている面】' : ''}`;
+                };
+                btn.addEventListener('mouseenter', showFaceInfo);
+                btn.addEventListener('focus', showFaceInfo);
+
+                if (isDieSelectMode) {
+                    btn.onclick = (e) => { e.stopPropagation(); showFaceInfo(); };
+                } else if (def.targetType === 'die_two_faces_remove') {
                     btn.onclick = () => {
+                        showFaceInfo();
                         if (die.faces.length <= 2) {
                             alert('面が3つ以上のダイスを選んでください（最低1面残す必要があります）。');
                             return;
                         }
-                        // 別のダイスをクリックした場合は選択をリセットしてそのダイスに切り替え
                         if (pendingTarotUse.selectedDieIdx !== dIdx) {
                             pendingTarotUse.selectedDieIdx = dIdx;
                             pendingTarotUse.selectedFaceIndices = [];
@@ -2537,7 +2568,6 @@ function openTarotTargetModal(tarotIndex) {
                             }
                             pendingTarotUse.selectedFaceIndices.push(fIdx);
                         }
-                        // 全ボタンの選択ハイライト更新
                         list.querySelectorAll('.forge-face-btn').forEach(b => {
                             const bd = Number(b.dataset.dieIdx);
                             const bf = Number(b.dataset.faceIdx);
@@ -2557,8 +2587,20 @@ function openTarotTargetModal(tarotIndex) {
                 }
                 facesRow.appendChild(btn);
             });
-            row.appendChild(facesRow);
         }
+        row.appendChild(facesRow);
+
+        if (isDieSelectMode) {
+            const applyBtn = document.createElement('button');
+            applyBtn.className = 'btn btn-gold';
+            applyBtn.style.marginTop = '4px';
+            applyBtn.textContent = def.targetType === 'die_remove'
+                ? `このダイスを削除して +${def.isSilver ? 15 : 8} Nea`
+                : 'このダイスに適用する';
+            applyBtn.onclick = () => confirmTarotTarget(dIdx, null);
+            row.appendChild(applyBtn);
+        }
+
         list.appendChild(row);
     });
     els.tarotTargetBody.appendChild(list);
@@ -2910,6 +2952,25 @@ function notifyChaosCatalyst() {
     });
 }
 
+// 面の強化効果＆刻印効果の詳しい説明文を取得する共通ヘルパー
+function getFaceEnhDetailText(enhKey) {
+    if (!enhKey || !FACE_ENHANCEMENTS[enhKey]) return '通常面（特殊効果なし）';
+    const info = FACE_ENHANCEMENTS[enhKey];
+    const detailMap = {
+        bonus: 'スコア +15',
+        mult: '倍率 +4',
+        glass: '倍率 ×1.5（確率で消滅）',
+        gold: '確定時 +2 Nea'
+    };
+    return `${info.name || info.badge}強化：${info.desc || detailMap[enhKey] || ''}`;
+}
+
+function getDiePassiveDetailText(passiveKey) {
+    if (!passiveKey || typeof DIE_PASSIVES === 'undefined' || !DIE_PASSIVES[passiveKey]) return '';
+    const p = DIE_PASSIVES[passiveKey];
+    return `刻印【${p.name}】：${p.desc || ''}`;
+}
+
 function openForgeModal(tpl) {
     sfx.playClick();
     if (tpl.actionType === 'remove_die') {
@@ -2924,53 +2985,95 @@ function openForgeModal(tpl) {
     }
 
     els.forgeDiceList.innerHTML = '';
+
+    // リアルタイム効果詳細バー
+    const infoBar = document.createElement('div');
+    infoBar.className = 'tarot-target-infobar';
+    infoBar.innerHTML = '💡 面や刻印バッジにカーソルを合わせると効果詳細を確認できます（シアン枠＝現在の出目）';
+    els.forgeDiceList.appendChild(infoBar);
+
+    const isDieSelectMode = (tpl.actionType === 'add_passive' || tpl.actionType === 'remove_die');
+
     gameState.dice.forEach((die, dIdx) => {
         const row = document.createElement('div');
-        row.className = 'forge-die-row';
+        row.className = 'forge-die-row tarot-rich-die-row';
 
+        // 上段：ダイス名・現在出目・所持刻印バッジ
         const label = document.createElement('div');
         label.className = 'forge-die-label';
-        label.textContent = `Die #${dIdx + 1}（${getDieKindLabel(die)}）`;
+        const curVal = die.faces[die.currentFaceIndex] ?? '?';
+        const pDef = (die.passiveDie && typeof DIE_PASSIVES !== 'undefined') ? DIE_PASSIVES[die.passiveDie] : null;
+        label.innerHTML = `
+            <strong>Die #${dIdx + 1}</strong>（${getDieKindLabel(die)}）
+            <span class="cur-face-pill">現在出目: ${curVal}${die.held ? ' [HOLD]' : ''}</span>
+            ${pDef ? `<span class="stamp-pill" data-passive="${die.passiveDie}">🔮 刻印: ${pDef.name}</span>` : ''}
+        `;
+        if (pDef) {
+            const stampEl = label.querySelector('.stamp-pill');
+            const showStampInfo = () => { infoBar.innerHTML = `<strong>Die #${dIdx + 1}</strong> — ${getDiePassiveDetailText(die.passiveDie)}`; };
+            stampEl.addEventListener('mouseenter', showStampInfo);
+            stampEl.addEventListener('click', (e) => { e.stopPropagation(); showStampInfo(); });
+        }
         row.appendChild(label);
 
-        if (tpl.actionType === 'add_passive') {
-            if (die.passiveDie) {
-                const occupied = document.createElement('span');
-                occupied.className = 'forge-die-label';
-                const occupiedDef = DIE_PASSIVES[die.passiveDie];
-                occupied.textContent = `刻印済み（${occupiedDef ? occupiedDef.name : die.passiveDie}）`;
-                row.appendChild(occupied);
-            } else {
-                const engraveBtn = document.createElement('button');
-                engraveBtn.className = 'btn btn-gold';
-                engraveBtn.textContent = 'このダイスに刻印';
-                engraveBtn.onclick = () => executeEngraveDie(dIdx);
-                row.appendChild(engraveBtn);
-            }
-        } else if (tpl.actionType === 'remove_die') {
-            const delBtn = document.createElement('button');
-            delBtn.className = 'btn btn-roll';
-            delBtn.textContent = 'このダイスを削除';
-            delBtn.onclick = () => executeRemoveDie(dIdx);
-            row.appendChild(delBtn);
-        } else if (die.faces.length > 20) {
-            // 100面ダイスは面改造の対象外（20面超はボタン列が長大になるため）
+        // 中段：全出目と強化バッジのプレビュー（20面以下は全ボタン表示、D100等はサマリー表示）
+        if (die.faces.length > 20) {
             const note = document.createElement('div');
             note.className = 'forge-die-label';
-            note.textContent = 'このダイスは面数が多いため面改造できません';
+            note.style.opacity = '0.8';
+            note.textContent = `※多面ダイス（1〜${die.faces.length}面 / 個別面改造は対象外）`;
             row.appendChild(note);
         } else {
             const facesRow = document.createElement('div');
             facesRow.className = 'forge-faces-row';
             die.faces.forEach((val, fIdx) => {
                 const btn = document.createElement('button');
+                btn.type = 'button';
                 const enh = die.enhancements[fIdx];
-                btn.className = `forge-face-btn ${enh ? 'enh-' + enh : ''}`;
-                btn.innerHTML = `<span>${val}</span>${enh ? `<small>${FACE_ENHANCEMENTS[enh].badge}</small>` : ''}`;
-                btn.onclick = () => executeForgeFace(dIdx, fIdx, tpl.forgeMode);
+                const isCurrent = fIdx === die.currentFaceIndex;
+                btn.className = `forge-face-btn ${enh ? 'enh-' + enh : ''} ${isCurrent ? 'is-current-face' : ''} ${isDieSelectMode ? 'preview-only-face' : ''}`;
+                btn.innerHTML = `
+                    ${isCurrent ? '<span class="now-dot">NOW</span>' : ''}
+                    <span>${val}</span>
+                    ${enh ? `<small>${FACE_ENHANCEMENTS[enh].badge}</small>` : '<small style="opacity:0.45;">通常</small>'}
+                `;
+                const showFaceInfo = () => {
+                    infoBar.innerHTML = `<strong>Die #${dIdx + 1} の ${fIdx + 1}面目（出目: ${val}）</strong> — ${getFaceEnhDetailText(enh)}${isCurrent ? ' 【現在表に出ている面】' : ''}`;
+                };
+                btn.addEventListener('mouseenter', showFaceInfo);
+                btn.addEventListener('focus', showFaceInfo);
+
+                if (isDieSelectMode) {
+                    btn.onclick = (e) => { e.stopPropagation(); showFaceInfo(); };
+                } else {
+                    btn.onclick = () => executeForgeFace(dIdx, fIdx, tpl.forgeMode);
+                }
                 facesRow.appendChild(btn);
             });
             row.appendChild(facesRow);
+        }
+
+        // 下段：刻印・削除の実行ボタン
+        if (tpl.actionType === 'add_passive') {
+            if (die.passiveDie) {
+                const occupied = document.createElement('div');
+                occupied.className = 'forge-die-label';
+                occupied.style.color = '#facc15';
+                occupied.textContent = `※すでに「${pDef ? pDef.name : die.passiveDie}」が刻印済みです（${pDef ? pDef.desc : ''}）`;
+                row.appendChild(occupied);
+            } else {
+                const engraveBtn = document.createElement('button');
+                engraveBtn.className = 'btn btn-gold';
+                engraveBtn.textContent = 'このダイスに刻印する';
+                engraveBtn.onclick = () => executeEngraveDie(dIdx);
+                row.appendChild(engraveBtn);
+            }
+        } else if (tpl.actionType === 'remove_die') {
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn btn-roll';
+            delBtn.textContent = 'このダイスを削除する';
+            delBtn.onclick = () => executeRemoveDie(dIdx);
+            row.appendChild(delBtn);
         }
 
         els.forgeDiceList.appendChild(row);
@@ -3304,6 +3407,16 @@ function renderTarotsBar() {
     }
 }
 
+// 正多面体ごとのSVGポリゴン座標（viewBox 0 0 100 100）
+const POLY_SVG_SHAPES = {
+    4:  { tag: 'polygon', attrs: 'points="50,5 95,93 5,93"' },
+    8:  { tag: 'polygon', attrs: 'points="50,4 96,50 50,96 4,50"' },
+    10: { tag: 'polygon', attrs: 'points="50,4 78,13 96,39 87,78 50,96 13,78 4,39 22,13"' },
+    12: { tag: 'polygon', attrs: 'points="26,5 74,5 96,50 74,95 26,95 4,50"' },
+    20: { tag: 'polygon', attrs: 'points="50,4 91,27 91,73 50,96 9,73 9,27"' },
+    100:{ tag: 'circle',  attrs: 'cx="50" cy="50" r="46"' }
+};
+
 function renderDiceArea() {
     els.diceArea.innerHTML = '';
     els.diceArea.dataset.diceCount = String(gameState.dice.length);
@@ -3334,66 +3447,95 @@ function renderDiceArea() {
         holdTag.textContent = 'HOLD';
         wrapper.appendChild(holdTag);
 
+        const stage = document.createElement('div');
+        stage.className = 'die-stage';
+
+        const sides = die.faces.length;
+        const polyShape = POLY_SVG_SHAPES[sides] || null;
+
         const dieEl = document.createElement('div');
         dieEl.className = 'die';
-        const sides = die.faces.length;
-        if (sides !== 6) dieEl.classList.add(`die-sides-${sides}`);
+        if (polyShape) dieEl.classList.add('die-is-poly', `die-sides-${sides}`);
         if (die.specialDie) dieEl.classList.add(`die-special-${die.specialDie}`);
         if (die.passiveDie) dieEl.classList.add(`die-passive-${die.passiveDie}`);
+        if (enh && gameState.hasRolledThisHand) dieEl.classList.add(`enh-${enh}`);
+
+        // ★正多面体ダイスはSVGそのもので本体＋完全等幅の実線枠を描画！
+        if (polyShape) {
+            dieEl.innerHTML = `<svg viewBox="0 0 100 100" class="die-poly-svg">
+                <defs>
+                    <filter id="polyRound">
+                        <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="blur" />
+                        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -9" result="goo" />
+                        <feComposite in="SourceGraphic" in2="goo" operator="atop"/>
+                    </filter>
+                </defs>
+                <g filter="url(#polyRound)">
+                    <${polyShape.tag} ${polyShape.attrs} class="die-poly-body" />
+                </g>
+            </svg>`;
+        }
+
         if (!gameState.hasRolledThisHand) {
             dieEl.classList.add('unrolled');
-            dieEl.innerHTML = `<span class="unrolled-q">?</span>`;
+            dieEl.innerHTML += `<span class="unrolled-q">?</span>`;
         } else {
-            if (enh) dieEl.classList.add(`enh-${enh}`);
             const pips = (sides === 6 && die.specialDie !== 'serene' && die.specialDie !== 'crimson' && die.specialDie !== 'golden') ? PIP_LAYOUTS[val] : null;
             if (pips) {
                 for (let cell = 1; cell <= 9; cell++) {
                     const slot = document.createElement('div');
+                    slot.className = 'pip-cell';
                     if (pips.includes(cell)) {
-                        slot.className = `pip ${val === 1 ? 'pip-one' : ''} ${val === 6 ? 'pip-six' : ''}`;
+                        const dot = document.createElement('span');
+                        dot.className = `pip ${val === 1 ? 'pip-one' : ''} ${val === 6 ? 'pip-six' : ''}`;
+                        slot.appendChild(dot);
                     }
                     dieEl.appendChild(slot);
                 }
             } else {
-                dieEl.innerHTML = `<span class="die-num">${val}</span>`;
+                const numSpan = document.createElement('span');
+                numSpan.className = 'die-num';
+                numSpan.textContent = val;
+                dieEl.appendChild(numSpan);
             }
+        }
+
+        stage.appendChild(dieEl);
+
+        // バッジはclip-pathの外側（stage前面）に配置して見切れゼロ
+        if (gameState.hasRolledThisHand) {
             if (die.specialDie && SPECIAL_DICE[die.specialDie]) {
                 const sp = document.createElement('span');
                 sp.className = 'die-special-badge';
                 sp.textContent = SPECIAL_DICE[die.specialDie].short;
-                dieEl.appendChild(sp);
+                stage.appendChild(sp);
             }
             if (die.passiveDie && DIE_PASSIVES[die.passiveDie]) {
                 const pv = document.createElement('span');
                 pv.className = 'die-passive-badge';
                 pv.textContent = DIE_PASSIVES[die.passiveDie].short;
-                dieEl.appendChild(pv);
+                stage.appendChild(pv);
             }
         }
 
-        dieEl.addEventListener('click', (e) => {
-            // タッチ端末ではタップ時にツールチップをピン留めし、HOLDも切り替える
+        stage.addEventListener('click', (e) => {
             showDieTooltip(die, idx, e);
             toggleHoldDie(idx);
         });
-        dieEl.addEventListener('mouseenter', (e) => showDieTooltip(die, idx, e));
-        dieEl.addEventListener('mousemove', moveTooltip);
-        dieEl.addEventListener('mouseleave', hideTooltipUnlessPinned);
+        stage.addEventListener('mouseenter', (e) => showDieTooltip(die, idx, e));
+        stage.addEventListener('mousemove', moveTooltip);
+        stage.addEventListener('mouseleave', hideTooltipUnlessPinned);
 
-        wrapper.appendChild(dieEl);
+        wrapper.appendChild(stage);
 
         const footer = document.createElement('div');
         footer.className = 'die-face-footer';
         if (gameState.hasRolledThisHand) {
             const scoreSpan = isScoring ? `<span class="die-scoring-dot">● 有効(${val})</span>` : `<span>余剰(${val})</span>`;
-            const enhSpan = enh ? `<span class="die-enh-badge">${FACE_ENHANCEMENTS[enh].badge}</span>` : '';
             const kindSpan = `<span class="die-kind-badge">d${sides}</span>`;
-            const specialSpan = die.specialDie && SPECIAL_DICE[die.specialDie] ? `<span class="die-special-footer">${SPECIAL_DICE[die.specialDie].icon} ${SPECIAL_DICE[die.specialDie].name}</span>` : '';
-            const passiveSpan = die.passiveDie && DIE_PASSIVES[die.passiveDie] ? `<span class="die-passive-footer">${DIE_PASSIVES[die.passiveDie].icon} ${DIE_PASSIVES[die.passiveDie].name}</span>` : '';
-            footer.innerHTML = `${kindSpan}${scoreSpan}${enhSpan}${specialSpan}${passiveSpan}`;
+            footer.innerHTML = `${kindSpan}${scoreSpan}`;
         } else {
-            const passiveSpanUnrolled = die.passiveDie && DIE_PASSIVES[die.passiveDie] ? `<span class="die-passive-footer">${DIE_PASSIVES[die.passiveDie].icon}</span>` : '';
-            footer.innerHTML = `<span>#${idx + 1}</span><span class="die-kind-badge">d${sides}</span>${passiveSpanUnrolled}`;
+            footer.innerHTML = `<span class="die-kind-badge">d${sides}</span>`;
         }
         wrapper.appendChild(footer);
 

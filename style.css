@@ -3147,3 +3147,682 @@ body {
         transparent 12px
     ) !important;
 }
+
+/* =========================================================
+   全選択モーダル共通（タロット・刻印・面改造）情報プレビュー強化
+   ========================================================= */
+.tarot-target-infobar {
+    background: #04070f;
+    border: 1px solid #0284c7;
+    border-radius: 6px;
+    padding: 7px 10px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: #e0f2fe;
+    line-height: 1.4;
+}
+.tarot-target-infobar strong {
+    color: #00f0ff;
+}
+
+.tarot-rich-die-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+}
+
+.cur-face-pill {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(0, 240, 255, 0.16);
+    border: 1px solid rgba(0, 240, 255, 0.55);
+    color: #00f0ff;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.stamp-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(250, 204, 21, 0.14);
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    color: #fde047;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: help;
+}
+
+.forge-face-btn {
+    position: relative;
+}
+
+.forge-face-btn.is-current-face {
+    border-color: #00f0ff !important;
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.55);
+}
+
+.forge-face-btn .now-dot {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+    background: #00f0ff;
+    color: #030712;
+    font-size: 8px;
+    font-weight: 900;
+    padding: 0 3px;
+    border-radius: 3px;
+    line-height: 1.2;
+}
+
+.forge-face-btn.preview-only-face {
+    cursor: help;
+}
+
+/* =========================================================
+   ダイス形状・目（ピップ）崩れ防止・多面体枠発光・バッジ見切れ修正
+   ========================================================= */
+
+/* 外側ステージ（clip-pathの外側なので枠発光もバッジも絶対に切れない） */
+.die-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+/* ホールド時の黄色枠発光（D4/D8/D10/D12/D20/D100 すべて斜めの辺に沿って黄色く光る） */
+.die-wrapper.held .die-stage {
+    filter: drop-shadow(0 0 2px #facc15) drop-shadow(0 0 6px rgba(250, 204, 21, 0.95)) !important;
+}
+.die-wrapper.held .die {
+    border-color: #facc15 !important;
+}
+
+/* 有効ダイス時の青色（シアン）枠発光（多面体でも辺に沿って青く光る） */
+.die-wrapper.scoring:not(.held) .die-stage {
+    filter: drop-shadow(0 0 2px #00f0ff) drop-shadow(0 0 6px rgba(0, 240, 255, 0.85)) !important;
+}
+.die-wrapper.scoring:not(.held) .die {
+    border-color: #00f0ff !important;
+}
+
+/* 刻印がついてもダイスが増えて縮小されても目の形・位置を完全固定 */
+.die {
+    aspect-ratio: 1 / 1 !important;
+    box-sizing: border-box !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    grid-template-rows: repeat(3, 1fr) !important;
+    place-items: center !important;
+    padding: 14% !important;
+    gap: 6% !important;
+}
+
+/* 3×3の各セルとピップ（点）を常に正円・中央揃えで伸縮させる */
+.die .pip-cell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.die .pip {
+    width: 72% !important;
+    height: 72% !important;
+    max-width: 14px;
+    max-height: 14px;
+    min-width: 5px;
+    min-height: 5px;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 50% !important;
+    margin: 0 !important;
+    position: static !important;
+    transform: none !important;
+}
+
+.die .pip.pip-one {
+    width: 92% !important;
+    height: 92% !important;
+    max-width: 19px;
+    max-height: 19px;
+}
+
+/* 多面体ダイスの数字も縮小時にサイズ連動して中央にピタッと収める */
+.die .die-num {
+    grid-column: 1 / -1 !important;
+    grid-row: 1 / -1 !important;
+    width: 100%;
+    height: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: clamp(1.05rem, 2.2vw, 1.85rem) !important;
+    line-height: 1 !important;
+}
+
+/* バッジ位置はそのまま（bottom: -9px / -24px）で、clip-pathの外側＆最前面に浮かせて見切れゼロに */
+.die-stage .die-special-badge {
+    bottom: -9px !important;
+    z-index: 15 !important;
+}
+.die-stage .die-passive-badge {
+    bottom: -24px !important;
+    z-index: 16 !important;
+}
+
+/* バッジが下に2段出ても下のフッター（d○・有効/余剰）と重ならないよう上余白を確保 */
+.die-face-footer {
+    margin-top: 26px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+}
+
+/* =========================================================
+   ダイス形状・目（ピップ）崩れ防止・多面体枠発光・バッジ見切れ修正
+   ========================================================= */
+
+/* 外側ステージ（clip-pathの外側なので枠発光もバッジも絶対に切れない） */
+.die-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+/* ホールド時の黄色枠発光（D4/D8/D10/D12/D20/D100 すべて斜めの辺に沿って黄色く光る） */
+.die-wrapper.held .die-stage {
+    filter: drop-shadow(0 0 2px #facc15) drop-shadow(0 0 6px rgba(250, 204, 21, 0.95)) !important;
+}
+.die-wrapper.held .die {
+    border-color: #facc15 !important;
+}
+
+/* 有効ダイス時の青色（シアン）枠発光（多面体でも辺に沿って青く光る） */
+.die-wrapper.scoring:not(.held) .die-stage {
+    filter: drop-shadow(0 0 2px #00f0ff) drop-shadow(0 0 6px rgba(0, 240, 255, 0.85)) !important;
+}
+.die-wrapper.scoring:not(.held) .die {
+    border-color: #00f0ff !important;
+}
+
+/* 刻印がついてもダイスが増えて縮小されても目の形・位置を完全固定 */
+.die {
+    aspect-ratio: 1 / 1 !important;
+    box-sizing: border-box !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    grid-template-rows: repeat(3, 1fr) !important;
+    place-items: center !important;
+    padding: 14% !important;
+    gap: 6% !important;
+}
+
+/* 3×3の各セルとピップ（点）を常に正円・中央揃えで伸縮させる */
+.die .pip-cell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.die .pip {
+    width: 72% !important;
+    height: 72% !important;
+    max-width: 14px;
+    max-height: 14px;
+    min-width: 5px;
+    min-height: 5px;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 50% !important;
+    margin: 0 !important;
+    position: static !important;
+    transform: none !important;
+}
+
+.die .pip.pip-one {
+    width: 92% !important;
+    height: 92% !important;
+    max-width: 19px;
+    max-height: 19px;
+}
+
+/* 多面体ダイスの数字も縮小時にサイズ連動して中央にピタッと収める */
+.die .die-num {
+    grid-column: 1 / -1 !important;
+    grid-row: 1 / -1 !important;
+    width: 100%;
+    height: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: clamp(1.05rem, 2.2vw, 1.85rem) !important;
+    line-height: 1 !important;
+}
+
+/* バッジ位置はそのまま（bottom: -9px / -24px）で、clip-pathの外側＆最前面に浮かせて見切れゼロに */
+.die-stage .die-special-badge {
+    bottom: -9px !important;
+    z-index: 15 !important;
+}
+.die-stage .die-passive-badge {
+    bottom: -24px !important;
+    z-index: 16 !important;
+}
+
+/* バッジが下に2段出ても下のフッター（d○・有効/余剰）と重ならないよう上余白を確保 */
+.die-face-footer {
+    margin-top: 26px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+}
+
+/* =========================================================
+   正多面体SVGダイス（全周完全等幅の実線ボーダー・ホールド黄色・有効青色）
+   ========================================================= */
+
+/* 多面体ダイスは元の四角い背景・clip-pathを無効化し、SVGポリゴンを本体にする */
+.die.die-is-poly {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    clip-path: none !important;
+}
+
+.die-poly-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* 多面体の塗りつぶし色と等幅実線ボーダー（stroke-width: 5.5） */
+.die-poly-body {
+    fill: #eef3f8;
+    stroke: #334155;
+    stroke-width: 5.5;
+    stroke-linejoin: round;
+    transition: fill 0.14s ease, stroke 0.14s ease;
+}
+
+/* 未ロール時の暗い色 */
+.die.unrolled .die-poly-body {
+    fill: #1e293b;
+    stroke: #475569;
+}
+
+/* 面強化の色もSVG多面体に反映 */
+.die.enh-bonus .die-poly-body { fill: #dbeafe; }
+.die.enh-mult .die-poly-body  { fill: #fee2e2; }
+.die.enh-glass .die-poly-body { fill: #cffafe; }
+.die.enh-gold .die-poly-body  { fill: #fef3c7; }
+
+/* ★ホールド時：6面ダイスとまったく同じクッキリ等幅の黄色枠！ */
+.die-wrapper.held .die-poly-body {
+    stroke: #facc15 !important;
+}
+.die-wrapper.held .die:not(.die-is-poly) {
+    border: 3px solid #facc15 !important;
+}
+
+/* ★有効ダイス時：6面ダイスとまったく同じクッキリ等幅の青色（シアン）枠！ */
+.die-wrapper.scoring:not(.held) .die-poly-body {
+    stroke: #00f0ff !important;
+}
+.die-wrapper.scoring:not(.held) .die:not(.die-is-poly) {
+    border: 3px solid #00f0ff !important;
+}
+
+/* 数字と？マークをSVGポリゴンの手前（z-index: 2）にしっかり表示 */
+.die.die-is-poly .die-num,
+.die.die-is-poly .unrolled-q {
+    position: relative;
+    z-index: 2;
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+}
+
+/* 刻印がついても縮小されても目の形・位置を完全固定 */
+.die-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.die {
+    position: relative;
+    aspect-ratio: 1 / 1 !important;
+    box-sizing: border-box !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    grid-template-rows: repeat(3, 1fr) !important;
+    place-items: center !important;
+    padding: 14% !important;
+    gap: 6% !important;
+}
+
+.die .pip-cell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.die .pip {
+    width: 72% !important;
+    height: 72% !important;
+    max-width: 14px;
+    max-height: 14px;
+    min-width: 5px;
+    min-height: 5px;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 50% !important;
+    margin: 0 !important;
+    position: static !important;
+    transform: none !important;
+}
+
+.die .pip.pip-one {
+    width: 92% !important;
+    height: 92% !important;
+    max-width: 19px;
+    max-height: 19px;
+}
+
+.die .die-num {
+    width: 100%;
+    height: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: clamp(1.05rem, 2.2vw, 1.85rem) !important;
+    line-height: 1 !important;
+}
+
+.die-stage .die-special-badge {
+    bottom: -9px !important;
+    z-index: 15 !important;
+}
+.die-stage .die-passive-badge {
+    bottom: -24px !important;
+    z-index: 16 !important;
+}
+
+.die-face-footer {
+    margin-top: 26px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+}
+
+/* =========================================================
+   正多面体SVGダイス（6面体と色・影・ホールド発光・有効発光を完全統一）
+   ========================================================= */
+
+.die-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.16s ease, opacity 0.16s ease;
+}
+
+/* ホーバー・ホールド・余剰の動きを stage 全体（バッジ込み）で統一 */
+.die-stage:hover:not(:has(.unrolled)) {
+    transform: translateY(-5px);
+}
+.die-wrapper.held .die-stage {
+    transform: translateY(-14px) !important;
+}
+.die-wrapper.held .die {
+    transform: none !important; /* 二重に浮くのを防止 */
+}
+.die-wrapper.unused .die-stage {
+    opacity: 0.62 !important;
+}
+.die-wrapper.unused .die {
+    opacity: 1 !important;
+}
+.die-wrapper.debuffed .die-stage {
+    filter: grayscale(0.75) brightness(0.75) !important;
+}
+.die-wrapper.debuffed .die {
+    filter: none !important;
+}
+
+/* 多面体ダイスは四角い背景・枠を透明にし、SVGポリゴンを本体にする */
+.die.die-is-poly {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    clip-path: none !important;
+}
+
+.die-poly-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+    /* 6面体と同じ立体影（下の厚み＋ドロップシャドウ） */
+    filter: drop-shadow(0 6px 0 #9aa6b2) drop-shadow(0 12px 18px rgba(0, 0, 0, 0.48));
+    transition: filter 0.16s ease;
+}
+
+/* 通常時の本体色・枠色（6面体と同じ） */
+.die-poly-body {
+    fill: url(#polyGradNormal);
+    stroke: #c3ccd6;
+    stroke-width: 5.5;
+    stroke-linejoin: round;
+    transition: stroke 0.16s ease;
+}
+
+/* 未ロール時（6面体 .die.unrolled と同じ暗い色・影） */
+.die.unrolled .die-poly-body {
+    fill: url(#polyGradUnrolled);
+    stroke: #3d5166;
+}
+.die.unrolled .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #10171e);
+}
+
+/* 各面強化の色・枠色（6面体 .enh-* と完全一致） */
+.die.enh-bonus .die-poly-body { fill: url(#polyGradBonus); stroke: #009dff; }
+.die.enh-mult .die-poly-body  { fill: url(#polyGradMult);  stroke: #ff4757; }
+.die.enh-gold .die-poly-body  { fill: url(#polyGradGold);  stroke: #d99400; }
+.die.enh-glass .die-poly-body { fill: url(#polyGradGlass); stroke: #7df2ff; }
+
+/* ★ホールド時（held）：6面体と全く同じ金色枠＋金色立体影＋金色光彩！ */
+.die-wrapper.held .die-poly-body {
+    stroke: var(--color-gold) !important;
+}
+.die-wrapper.held .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #a36f00) drop-shadow(0 0 14px rgba(255, 190, 46, 0.65)) !important;
+}
+
+/* ★有効ダイス時（scoring）：6面体と全く同じ青色枠＋青色立体影＋青色光彩！ */
+.die-wrapper.scoring:not(.held) .die-poly-body {
+    stroke: var(--color-blue) !important;
+}
+.die-wrapper.scoring:not(.held) .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #005b9e) drop-shadow(0 0 16px rgba(0, 157, 255, 0.7)) !important;
+}
+
+/* ★ホールド＋有効の同時状態（held.scoring）：金枠＋青と金のダブル光彩！ */
+.die-wrapper.held.scoring .die-poly-body {
+    stroke: var(--color-gold) !important;
+}
+.die-wrapper.held.scoring .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #a36f00) drop-shadow(0 0 10px rgba(0, 157, 255, 0.65)) drop-shadow(0 0 18px rgba(255, 190, 46, 0.85)) !important;
+}
+
+/* デバフ時の赤枠 */
+.die-wrapper.debuffed .die-poly-body {
+    stroke: var(--color-red) !important;
+}
+
+/* 数字と？マークをSVGポリゴンの手前（z-index: 2）に表示 */
+.die.die-is-poly .die-num,
+.die.die-is-poly .unrolled-q {
+    position: relative;
+    z-index: 2;
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+}
+
+/* 刻印がついても縮小されても目の形・位置を完全固定 */
+.die {
+    aspect-ratio: 1 / 1 !important;
+    box-sizing: border-box !important;
+    padding: 13% !important;
+}
+
+.die .pip-cell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.die .pip {
+    width: 72% !important;
+    height: 72% !important;
+    max-width: 14px;
+    max-height: 14px;
+    min-width: 5px;
+    min-height: 5px;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 50% !important;
+    margin: 0 !important;
+    position: static !important;
+    transform: none !important;
+}
+
+.die .pip.pip-one {
+    width: 92% !important;
+    height: 92% !important;
+    max-width: 19px;
+    max-height: 19px;
+}
+
+.die .die-num {
+    width: 100%;
+    height: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: clamp(1.05rem, 2.2vw, 1.85rem) !important;
+    line-height: 1 !important;
+}
+
+/* バッジ位置はそのまま（bottom: -9px / -24px）で最前面配置 */
+.die-stage .die-special-badge {
+    bottom: -9px !important;
+    z-index: 15 !important;
+}
+.die-stage .die-passive-badge {
+    bottom: -24px !important;
+    z-index: 16 !important;
+}
+
+.die-face-footer {
+    margin-top: 26px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+}
+
+.die-poly-body {
+    fill: #eef2f6 !important;
+    stroke: #c3ccd6;
+    stroke-width: 5.5;
+    stroke-linejoin: round;
+    transition: fill 0.16s ease, stroke 0.16s ease;
+}
+.die.unrolled .die-poly-body {
+    fill: #202b36 !important;
+    stroke: #3d5166;
+}
+.die.enh-bonus .die-poly-body { fill: #b8e4ff !important; stroke: #009dff; }
+.die.enh-mult .die-poly-body  { fill: #ffc2c9 !important; stroke: #ff4757; }
+.die.enh-gold .die-poly-body  { fill: #ffe485 !important; stroke: #d99400; }
+.die.enh-glass .die-poly-body { fill: #a6f2ff !important; stroke: #7df2ff; }
+
+/* 有効ダイス時の縁の色を6面体（var(--color-blue)）と完全一致させる */
+.die-wrapper.scoring:not(.held) .die-poly-body {
+    stroke: var(--color-blue, #009dff) !important;
+}
+.die-wrapper.scoring:not(.held) .die:not(.die-is-poly) {
+    border-color: var(--color-blue, #009dff) !important;
+}
+
+/* =========================================================
+   多面体を6面体の元の青色・光り方に完全一致させる
+   ========================================================= */
+
+/* 1. 6面体ダイス自体は元の style.css のままの色・光に戻す */
+.die-wrapper.scoring:not(.held) .die:not(.die-is-poly) {
+    border-color: var(--color-blue) !important;
+    box-shadow: 0 8px 0 #005b9e, 0 0 22px rgba(0, 157, 255, 0.6) !important;
+}
+
+/* 2. 多面体ダイスも6面体とまったく同じ青色（--color-blue）と影・光に合わせる */
+.die-wrapper.scoring:not(.held) .die-poly-body {
+    stroke: var(--color-blue) !important;
+}
+.die-wrapper.scoring:not(.held) .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #005b9e) drop-shadow(0 0 14px rgba(0, 157, 255, 0.6)) !important;
+}
+
+/* =========================================================
+   6面体・多面体の両方を「明るい水色（#00f0ff）」の縁・光に完全統一
+   ========================================================= */
+
+/* 1. 6面体ダイス：明るい水色の枠と光り方 */
+.die-wrapper.scoring:not(.held) .die:not(.die-is-poly) {
+    border-color: #00f0ff !important;
+    box-shadow: 0 8px 0 #0284c7, 0 0 22px rgba(0, 240, 255, 0.7) !important;
+}
+
+/* 2. 多面体ダイス：まったく同じ明るい水色の枠と光り方 */
+.die-wrapper.scoring:not(.held) .die-poly-body {
+    stroke: #00f0ff !important;
+}
+.die-wrapper.scoring:not(.held) .die-poly-svg {
+    filter: drop-shadow(0 6px 0 #0284c7) drop-shadow(0 0 14px rgba(0, 240, 255, 0.7)) !important;
+}
+
+/* 多面体の縁の太さを6面体ダイスと同じ細さ（3.6）に揃える */
+.die-poly-body {
+    stroke-width: 3.6 !important;
+}
