@@ -1186,9 +1186,38 @@ async function handleCashIn() {
 
     const evalResult = evaluateHand(gameState.dice);
     const scoreResult = calculateScore(evalResult, gameState.dice, gameState);
+    const skip = gameSettings.skipAnimations;
+
+    // ステップ表示用の初期値（役の基礎スコア + サイズ補正 / 役の基礎倍率 + タロット補正）
+    const bossObj = gameState.blindIndex === 2 ? gameState.currentBoss : null;
+    const bossFactor = (bossObj && bossObj.noRepeatHand && gameState.playedHandsThisBlind.includes(evalResult.handDef.id)) ? 0.5 : 1;
+    let runningChips = scoreResult.baseScore + scoreResult.sizeBonus;
+    let runningMult = scoreResult.baseMult + (gameState.tarotMultBonusThisHand || 0);
+
+    const updateLiveScoreUI = (bumpChips, bumpMult) => {
+        const dispChips = runningChips < 1e9 ? Math.round(runningChips) : runningChips;
+        const dispMult = runningMult < 1e9 ? Number(runningMult.toFixed(2)) : runningMult;
+        const dispTotal = dispChips * dispMult;
+        if (els.previewChips) els.previewChips.textContent = formatNumber(dispChips);
+        if (els.previewMult) els.previewMult.textContent = formatNumber(dispMult);
+        if (els.predictedScore) els.predictedScore.textContent = formatNumber(dispTotal);
+
+        if (bumpChips && els.chipsBox) {
+            els.chipsBox.classList.remove('bump');
+            void els.chipsBox.offsetWidth;
+            els.chipsBox.classList.add('bump');
+        }
+        if (bumpMult && els.multBox) {
+            els.multBox.classList.remove('bump');
+            void els.multBox.offsetWidth;
+            els.multBox.classList.add('bump');
+        }
+    };
+
+    // まず役の基礎値にリセット表示
+    updateLiveScoreUI(true, true);
 
     // 1. 有効ダイスを左から順に光らせて跳ね、効果を発動させる演出
-    //    （未使用ダイスは暗く沈め、有効ダイスだけが波のように跳ね上がる）
     const dieEls = els.diceArea.querySelectorAll('.die');
     const triggeringIndices = new Set(scoreResult.dieTriggers.map(t => t.idx));
     gameState.dice.forEach((die, i) => {
@@ -1202,54 +1231,91 @@ async function handleCashIn() {
         }
     });
 
-    const orderedTriggers = [...scoreResult.dieTriggers].sort((a, b) => a.idx - b.idx);
+    const orderedTriggers = [...scoreResult.dieTriggers].sort(
+        (a, b) => a.idx - b.idx || (a.retriggerIndex || 0) - (b.retriggerIndex || 0)
+    );
+
+    // ステップが進むごとに少しずつ加速する待機時間計算（190ms → 最短35ms）
+    const totalSteps = orderedTriggers.length + scoreResult.relicTriggers.length;
+    const calcStepDelay = (stepIdx) => {
+        if (skip) return 0;
+        // 発動数が多いほど加速カーブが強まり、1ステップごとに約8%ずつ短縮
+        const accelRate = totalSteps > 20 ? 0.88 : 0.92;
+        const delay = 190 * Math.pow(accelRate, stepIdx);
+        return Math.max(35, Math.round(delay));
+    };
+
+    let currentStep = 0;
+
     for (let i = 0; i < orderedTriggers.length; i++) {
         const trig = orderedTriggers[i];
         const dieEl = dieEls[trig.idx];
         const wrapper = dieEl ? dieEl.closest('.die-wrapper') : null;
-        const skip = gameSettings.skipAnimations;
         if (dieEl) {
-            dieEl.classList.remove('cashin-waiting', 'cashin-dim');
-            dieEl.classList.add('cashin-activate');
+            dieEl.classList.remove('cashin-waiting', 'cashin-dim', 'cashin-activate');
             if (wrapper) {
-                wrapper.classList.remove('cashin-dim-wrap');
-                wrapper.classList.add('cashin-activate-wrap');
+                wrapper.classList.remove('cashin-dim-wrap', 'cashin-activate-wrap');
             }
+            void dieEl.offsetWidth;
+            dieEl.classList.add('cashin-activate');
+            if (wrapper) wrapper.classList.add('cashin-activate-wrap');
+
             if (trig.debuffed) {
                 spawnFloatTextOverElement(dieEl, 'DEBUFF!', '#ff3ec8');
                 sfx.playChipTick(i);
             } else {
-                const msgParts = [`+${trig.chips}`];
-                if (trig.multAdd > 0) msgParts.push(`+${trig.multAdd}×`);
-                if (trig.multMul > 1) msgParts.push(`×${trig.multMul}`);
+                const isRetrigger = (trig.retriggerIndex || 0) > 0;
+                const msgParts = [`${isRetrigger ? '🔁+' : '+'}${formatNumber(trig.chips)}`];
+                if (trig.multAdd > 0) msgParts.push(`+${formatNumber(trig.multAdd)}×`);
+                if (trig.multMul > 1) msgParts.push(`×${formatNumber(trig.multMul)}`);
                 if (trig.nea > 0) msgParts.push(`+${trig.nea}N`);
-                const fxColor = trig.multMul > 1 ? '#39e6ff' : (trig.multAdd > 0 ? '#ff3ec8' : '#7df2ff');
+                const fxColor = isRetrigger ? '#ffd700' : (trig.multMul > 1 ? '#39e6ff' : (trig.multAdd > 0 ? '#ff3ec8' : '#7df2ff'));
                 spawnFloatTextOverElement(dieEl, msgParts.join(' '), fxColor);
-                if (trig.multMul > 1 || trig.multAdd > 0 || trig.nea > 0) sfx.playMultHit(i);
+
+                const hadChips = trig.chips > 0;
+                const hadMult = trig.multAdd > 0 || trig.multMul > 1;
+                runningChips += trig.chips;
+                runningMult = (runningMult + trig.multAdd) * trig.multMul;
+                updateLiveScoreUI(hadChips, hadMult);
+
+                if (hadMult || trig.nea > 0) sfx.playMultHit(i);
                 else sfx.playChipTick(i);
             }
         }
-        await sleep(skip ? 0 : 190);
+        await sleep(calcStepDelay(currentStep++));
         if (dieEl) dieEl.classList.remove('cashin-activate');
         if (wrapper) wrapper.classList.remove('cashin-activate-wrap');
     }
 
-    // 一撃クリア判定（この1ハンド単体だけで目標を超えるか。累計は関係ない）
+    // 一撃クリア判定
     const megaClear = isOneHandClear(scoreResult.finalScore, gameState.targetScore);
 
-    // 2. 発動レリックを順番にポップ演出
+    // 2. 発動レリックを順番にポップ演出（ダイスからの加速を引き継いでさらに速く！）
     for (let i = 0; i < scoreResult.relicTriggers.length; i++) {
         const rt = scoreResult.relicTriggers[i];
         const labels = [];
-        if (rt.addS > 0) labels.push(`+${rt.addS}`);
-        if (rt.addM > 0) labels.push(`+${rt.addM}×`);
-        if (rt.mulM > 1) labels.push(`×${rt.mulM}`);
+        if (rt.addS > 0) labels.push(`+${formatNumber(rt.addS)}`);
+        if (rt.addM > 0) labels.push(`+${formatNumber(rt.addM)}×`);
+        if (rt.mulM > 1) labels.push(`×${formatNumber(rt.mulM)}`);
         if (rt.addNea > 0) labels.push(`+${rt.addNea}N`);
         triggerRelicVisual(rt.relicIndex, labels.join(' '));
-        if (rt.mulM > 1 || rt.addM > 0) sfx.playMultHit(i);
+
+        const hadChips = rt.addS > 0;
+        const hadMult = rt.addM > 0 || rt.mulM !== 1;
+        runningChips += rt.addS;
+        runningMult = (runningMult + rt.addM) * rt.mulM;
+        updateLiveScoreUI(hadChips, hadMult);
+
+        if (hadMult) sfx.playMultHit(i);
         else sfx.playChipTick(i + 4);
-        await sleep(170);
+        await sleep(calcStepDelay(currentStep++));
     }
+    // ボス重複ペナルティ＆アラネアの天秤などの最終確定値へピタッと同期
+    runningChips = scoreResult.totalChips;
+    runningMult = scoreResult.totalMult;
+    if (els.previewChips) els.previewChips.textContent = formatNumber(scoreResult.totalChips);
+    if (els.previewMult) els.previewMult.textContent = formatNumber(scoreResult.totalMult);
+    if (els.predictedScore) els.predictedScore.textContent = formatNumber(scoreResult.finalScore);
 
     // 3. 最終スコア確定＆シェイク
     const isBigScore = scoreResult.finalScore >= gameState.targetScore * 0.65 || scoreResult.totalMult >= 12;
@@ -1261,7 +1327,6 @@ async function handleCashIn() {
         await playMegaClearCelebration(scoreResult);
     }
 
-    // 超ド派手演出時はスコアパネル全体を光らせる
     if (megaClear) els.roundScorePanel.classList.add('mega-clear-glow');
     els.chipsBox.classList.add('bump');
     els.multBox.classList.add('bump');
@@ -1531,173 +1596,114 @@ function enterShop() {
 }
 
 function generateShopStock() {
-    // 1. RELICS & TAROTS 棚: 4枠を各枠50%でレリック／タロット単品に振り分ける
     const ownedIds = new Set(gameState.relics.map(r => r.id));
     const availableRelics = RELICS.filter(r => !ownedIds.has(r.id));
-    const pickedRelics = [];
-
-    const shelfSlots = RELIC_TAROT_SHELF_CONFIG.slots || 4;
-    const relicChance = RELIC_TAROT_SHELF_CONFIG.relicChance ?? 0.5;
+    const topLeftItems = [];
     const usedRelicIds = new Set();
-    const usedTarotKinds = new Set();
-    const tarotSingleTemplates = SHOP_UPGRADE_TEMPLATES.filter(t => t.actionType === 'tarot_single');
+    const usedUpgradeIds = new Set();
 
-    for (let i = 0; i < shelfSlots; i++) {
-        const wantRelic = Math.random() < relicChance;
-        if (wantRelic) {
-            const candidates = availableRelics.filter(r => !usedRelicIds.has(r.id) && r.rarity !== 'legendary');
-            if (candidates.length) {
-                const chosen = weightedPickRelic(candidates);
+    // 1. 上段左（3枠）：レリック・秘伝書・刻印・面改造・特殊ダイスをランダムに3つ選出
+    const upgradePool = SHOP_UPGRADE_TEMPLATES.filter(t => {
+        if (['tarot_pack', 'tarot_single', 'dice_pack', 'relic_pack', 'silver_pack'].includes(t.actionType)) return false;
+        if ((t.actionType === 'add_die' || t.actionType === 'add_poly_die') && gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) return false;
+        if (t.actionType === 'remove_die' && gameState.dice.length <= GAME_CONFIG.MIN_DICE_COUNT) return false;
+        return true;
+    });
+
+    for (let i = 0; i < 3; i++) {
+        const roll = Math.random();
+        // 約40%でレリック、約20%で秘伝書、約40%でダイス追加・刻印・面改造
+        if (roll < 0.40) {
+            const isLegRoll = Math.random() < (LEGENDARY_RELIC_CONFIG.chance || 0.12);
+            const candidates = availableRelics.filter(r => !usedRelicIds.has(r.id) && (isLegRoll ? r.rarity === 'legendary' : r.rarity !== 'legendary'));
+            const fallback = availableRelics.filter(r => !usedRelicIds.has(r.id) && r.rarity !== 'legendary');
+            const poolToPick = candidates.length ? candidates : fallback;
+            if (poolToPick.length) {
+                const chosen = weightedPickRelic(poolToPick);
                 usedRelicIds.add(chosen.id);
-                pickedRelics.push({
+                topLeftItems.push({
                     uid: `sr_${Date.now()}_${i}`,
                     kind: 'relic',
                     relicData: chosen,
-                    sold: false
+                    sold: false,
+                    isLegendarySlot: chosen.rarity === 'legendary'
                 });
                 continue;
             }
         }
-        // タロット単品として出す
-        const tarotCandidates = tarotSingleTemplates.filter(t => !usedTarotKinds.has(t.tarotKind));
-        if (tarotCandidates.length) {
-            const chosenTarot = tarotCandidates[Math.floor(Math.random() * tarotCandidates.length)];
-            usedTarotKinds.add(chosenTarot.tarotKind);
-            pickedRelics.push({
-                uid: `srt_${chosenTarot.tarotKind}_${Date.now()}_${i}`,
-                kind: 'tarot_single',
-                template: chosenTarot,
+
+        if (roll < 0.60) {
+            const randomHand = HAND_TYPES[Math.floor(Math.random() * HAND_TYPES.length)];
+            topLeftItems.push({
+                uid: `su_tome_${Date.now()}_${i}`,
+                kind: 'tome',
+                handDef: randomHand,
+                name: `『${randomHand.name}』の秘伝書`,
+                icon: '📘',
+                typeLabel: 'HAND UPGRADE',
+                cost: 4,
+                desc: `${randomHand.name} の基礎 +${randomHand.levelScoreInc} / 倍率 +${randomHand.levelMultInc}（永続）`,
+                sold: false
+            });
+            continue;
+        }
+
+        const upCandidates = upgradePool.filter(t => !usedUpgradeIds.has(t.id));
+        if (upCandidates.length) {
+            const chosenUp = upCandidates[Math.floor(Math.random() * upCandidates.length)];
+            usedUpgradeIds.add(chosenUp.id);
+            topLeftItems.push({
+                uid: `su_${chosenUp.id}_${Date.now()}_${i}`,
+                kind: 'upgrade',
+                template: chosenUp,
                 sold: false
             });
         }
     }
 
-    // 低確率の強力レリック枠（18%）
-    if (Math.random() < (LEGENDARY_RELIC_CONFIG.chance || 0.18)) {
-        const legendaryPool = availableRelics.filter(r => r.rarity === 'legendary' && !pickedRelics.some(p => p.relicData && p.relicData.id === r.id));
-        if (legendaryPool.length) {
-            const chosenLegendary = legendaryPool[Math.floor(Math.random() * legendaryPool.length)];
-            pickedRelics.push({
-                uid: `sr_legendary_${Date.now()}`,
-                kind: 'relic',
-                relicData: chosenLegendary,
-                sold: false,
-                isLegendarySlot: true
-            });
-        }
+    // 2. 上段右（確定1枠）：タロット単品を100%の確率で1枚だけ出す（レイアウト位置固定）
+    const tarotSingleTemplates = SHOP_UPGRADE_TEMPLATES.filter(t => t.actionType === 'tarot_single');
+    if (tarotSingleTemplates.length) {
+        const chosenTarot = tarotSingleTemplates[Math.floor(Math.random() * tarotSingleTemplates.length)];
+        topLeftItems.push({
+            uid: `srt_${chosenTarot.tarotKind}_${Date.now()}`,
+            kind: 'tarot_single',
+            template: chosenTarot,
+            sold: false
+        });
     }
-    gameState.shop.relics = pickedRelics;
 
-    // 2. 改造＆役強化 4枠（秘伝書1枠＋改造2枠＋ダイス追加/刻印1枠＋ダイスパック1枠）
-    const upgrades = [];
+    gameState.shop.relics = topLeftItems;
 
-    // 役強化トーム 1枠
-    const randomHand = HAND_TYPES[Math.floor(Math.random() * HAND_TYPES.length)];
-    upgrades.push({
-        uid: `su_tome_${Date.now()}`,
-        kind: 'tome',
-        handDef: randomHand,
-        name: `『${randomHand.name}』の秘伝書`,
-        icon: '📘',
-        typeLabel: 'HAND UPGRADE',
-        cost: 4,
-        desc: `${randomHand.name} の基礎 +${randomHand.levelScoreInc} / 倍率 +${randomHand.levelMultInc}（永続）`,
-        sold: false
+    // 3. 下段パック棚（2枠のみ）：全パックからランダムで2つだけ選出
+    const packs = [];
+    const basePackTypes = ['dice_pack', 'tarot_pack', 'relic_pack'];
+    const shuffledPacks = [...basePackTypes].sort(() => Math.random() - 0.5).slice(0, 2);
+
+    // Ante 3以降は10%の確率で2枠目のパックがシルバーパックに変化
+    const minSilverAnte = SILVER_PACK_CONFIG.minAnte ?? 3;
+    const silverChance = SILVER_PACK_CONFIG.spawnChance ?? 0.10;
+    if ((gameState.ante || 1) >= minSilverAnte && Math.random() < silverChance) {
+        shuffledPacks[1] = 'silver_pack';
+    }
+
+    shuffledPacks.forEach((pType, idx) => {
+        const tpl = SHOP_UPGRADE_TEMPLATES.find(t => t.actionType === pType);
+        if (!tpl) return;
+        const entry = {
+            uid: `su_${pType}_${Date.now()}_${idx}`,
+            kind: 'upgrade',
+            template: tpl,
+            sold: false
+        };
+        if (pType === 'dice_pack') entry.packChoices = generateDicePackChoices(DICE_PACK_CONFIG.choices || 3);
+        if (pType === 'tarot_pack') entry.tarotChoices = generateTarotChoices(TAROT_PACK_CONFIG.choices || 3);
+        if (pType === 'relic_pack') entry.relicChoices = generateRelicPackChoices(RELIC_PACK_CONFIG.choices || 3);
+        if (pType === 'silver_pack') entry.silverChoices = generateSilverPackChoices(SILVER_PACK_CONFIG.choices || 3);
+        packs.push(entry);
     });
 
-    // ダイス改造・増減 2枠（タロット系は専用棚で出すため、ランダム枠からは除く）
-    const pool = SHOP_UPGRADE_TEMPLATES.filter(t => {
-        if (t.actionType === 'tarot_pack' || t.actionType === 'tarot_single') return false;
-        if (t.actionType === 'add_die' && gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) return false;
-        if (t.actionType === 'remove_die' && gameState.dice.length <= GAME_CONFIG.MIN_DICE_COUNT) return false;
-        return true;
-    });
-
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    for (let i = 0; i < Math.min(2, shuffled.length); i++) {
-        upgrades.push({
-            uid: `su_${shuffled[i].id}_${Date.now()}_${i}`,
-            kind: 'upgrade',
-            template: shuffled[i],
-            sold: false
-        });
-    }
-
-    // 多面ダイス / 特殊効果ダイスの追加 1枠（毎ショップ必ず1枠出る。ダイス数が上限未満のときのみ）
-    const addDiePool = SHOP_UPGRADE_TEMPLATES.filter(t => t.actionType === 'add_poly_die');
-    if (addDiePool.length > 0 && gameState.dice.length < GAME_CONFIG.MAX_DICE_COUNT) {
-        const chosenAdd = addDiePool[Math.floor(Math.random() * addDiePool.length)];
-        upgrades.push({
-            uid: `su_${chosenAdd.id}_${Date.now()}_adddie`,
-            kind: 'upgrade',
-            template: chosenAdd,
-            sold: false
-        });
-    }
-
-    // ダイス刻印パッシブ 1枠（毎ショップ必ず1枠出る）
-    const passivePool = SHOP_UPGRADE_TEMPLATES.filter(t => t.actionType === 'add_passive');
-    if (passivePool.length > 0) {
-        const chosenPassive = passivePool[Math.floor(Math.random() * passivePool.length)];
-        upgrades.push({
-            uid: `su_${chosenPassive.id}_${Date.now()}_passive`,
-            kind: 'upgrade',
-            template: chosenPassive,
-            sold: false
-        });
-    }
-
-    // ダイスパック 1枠（毎ショップ必ず1枠出る）
-    const packTemplate = SHOP_UPGRADE_TEMPLATES.find(t => t.actionType === 'dice_pack');
-    if (packTemplate) {
-        upgrades.push({
-            uid: `su_dicepack_${Date.now()}`,
-            kind: 'upgrade',
-            template: packTemplate,
-            packChoices: generateDicePackChoices(DICE_PACK_CONFIG.choices || 3),
-            sold: false
-        });
-    }
-
-    // タロットパック 1枠（毎ショップ必ず1枠出る）
-    const tarotPackTemplate = SHOP_UPGRADE_TEMPLATES.find(t => t.actionType === 'tarot_pack');
-    if (tarotPackTemplate) {
-        upgrades.push({
-            uid: `su_tarotpack_${Date.now()}`,
-            kind: 'upgrade',
-            template: tarotPackTemplate,
-            tarotChoices: generateTarotChoices(TAROT_PACK_CONFIG.choices || 3),
-            sold: false
-        });
-    }
-
-    // レリックパック 1枠（毎ショップ必ず1枠出る）
-    const relicPackTemplate = SHOP_UPGRADE_TEMPLATES.find(t => t.actionType === 'relic_pack');
-    if (relicPackTemplate) {
-        upgrades.push({
-            uid: `su_relicpack_${Date.now()}`,
-            kind: 'upgrade',
-            template: relicPackTemplate,
-            relicChoices: generateRelicPackChoices(RELIC_PACK_CONFIG.choices || 3),
-            sold: false
-        });
-    }
-
-    // シルバーパック 1枠（毎ショップ必ず1枠出る）
-    const silverPackTemplate = SHOP_UPGRADE_TEMPLATES.find(t => t.actionType === 'silver_pack');
-    if (silverPackTemplate) {
-        upgrades.push({
-            uid: `su_silverpack_${Date.now()}`,
-            kind: 'upgrade',
-            template: silverPackTemplate,
-            silverChoices: generateSilverPackChoices(SILVER_PACK_CONFIG.choices || 3),
-            sold: false
-        });
-    }
-
-    // タロット単品は RELICS & TAROTS 棚（shop.relics）側で出すため、ここには入れない
-
-    gameState.shop.upgrades = upgrades;
+    gameState.shop.upgrades = packs;
 }
 
 function weightedPickKey(weights) {
@@ -1787,41 +1793,43 @@ function getRelicPackSellBackBase(cost) {
 }
 
 const SILVER_RELIC_BONUS = {
-    loaded_lead: { addScorePerDie: 40, desc: '有効ダイス1個につきスコア +40' },
-    golden_pip: { addScorePerMax: 120, desc: '最大面1個につきスコア +120' },
-    low_roller: { addScorePerLow: 80, desc: '1か2が1個につきスコア +80' },
-    hoarder_stone: { addScorePerNea: 20, desc: '所持Nea1につきスコア +20' },
-    jester_die: { addMult: 16, desc: '常に倍率 +16' },
-    pair_lover: { addMult: 30, desc: 'ペア系成立時、倍率 +30' },
-    straight_arrow: { addMult: 55, desc: 'ストレート成立時、倍率 +55' },
-    odd_spirit: { addMultPerOdd: 12, desc: '奇数1個につき倍率 +12' },
-    even_spirit: { addMultPerEven: 12, desc: '偶数1個につき倍率 +12' },
-    many_enthusiast: { addScore: 600, desc: 'メニー系成立時、スコア +600' },
-    roll_memory: { addScorePerReroll: 25, desc: 'リロールするたびに、この加算スコアが +25 成長する' },
-    high_gambler: { addMult: 80, desc: 'リロール残り0回のとき、倍率 +80' },
-    growing_greed: { addMultPerOverkill: 15, desc: '超過ボーナスNeaを獲得するたびに倍率 +15 成長' },
-    supernova_die: { addMultPerPlay: 6, desc: 'その役の累計プレイ回数 × 6 を倍率に加算' },
-    obsidian_cube: { mulMult: 3.2, desc: '常に倍率 ×3.2' },
-    final_act: { mulMult: 6.0, desc: '残りハンドが1のとき、倍率 ×6.0' },
-    midas_cup: { neaPerMax: 3, desc: '最大面1個につき +3 Nea' },
-    crimson_crown: { mulMult: 5.0, desc: '3個以上の揃い役で倍率 ×5.0' },
-    twinned_mirror: { mulMult: 4.0, desc: '有効ダイス5個以上で倍率 ×4.0' },
-    lucky_prism: { mulPerRelic: 1.8, desc: '所持レリック1個につき倍率 ×1.8（乗算で重複）' },
-    chaos_catalyst: { growth: 0.8, desc: 'ダイス増減・面改造ごとに倍率 ×0.8 成長' },
-    golden_ratio: { mulPer10Nea: 1.2, desc: '所持10 Neaごとに倍率 ×1.2 増加' },
-    sleight_of_hand: { passive: '裏早業', desc: '毎ブラインドのリロール +4' },
-    merchant_charm: { passive: '裏商人', desc: 'ショップ価格50% OFF（最低1 Nea）' },
-    extra_hand_glove: { passive: '裏砂時計', desc: '毎ブラインドの最大ハンド数 +2' },
-    left_crest: { mulPerLeft: 1.35, desc: '左のレリック1個につき倍率 ×1.35' },
-    right_crest: { mulPerRight: 1.35, desc: '右のレリック1個につき倍率 ×1.35' },
-    center_throne: { mulMult: 3.2, desc: '中央にあるとき倍率 ×3.2' },
-    edge_warden: { mulMult: 3.2, desc: '端にあるとき倍率 ×3.2' },
-    pair_bond: { addScorePerPair: 80, desc: '隣り合うレリックの組1組につきスコア +80' },
-    aranea_fang: { mulPerDie: 1.55, desc: '有効ダイス1個ごとに倍率 ×1.55' },
-    greed_engine: { addMultPer10: 14, desc: '出目合計10につき倍率 +14' },
-    time_engine: { mulMult: 3.4, desc: '常に倍率 ×3.4／リロール残りがあるとき追加で ×1.4' },
-    midas_engine: { neaPerDie: 3, mulPer10Nea: 0.35, desc: '有効ダイス1個につき +3 Nea／所持10 Neaごとに倍率 +35%' },
-    mirror_engine: { addMultPerMirror: 24, desc: '両隣とそろうダイス1個につき倍率 +24' }
+    loaded_lead: { addScorePerDie: 25, desc: '有効ダイス1個につきスコア +25' },
+    golden_pip: { addScorePerMax: 75, desc: '最大面1個につきスコア +75' },
+    low_roller: { addScorePerLow: 50, desc: '1か2が1個につきスコア +50' },
+    hoarder_stone: { addScorePerNea: 12, desc: '所持Nea1につきスコア +12' },
+    jester_die: { addMult: 10, desc: '常に倍率 +10' },
+    pair_lover: { addMult: 20, desc: 'ペア系成立時、倍率 +20' },
+    straight_arrow: { addMult: 38, desc: 'ストレート成立時、倍率 +38' },
+    odd_spirit: { addMultPerOdd: 8, desc: '奇数1個につき倍率 +8' },
+    even_spirit: { addMultPerEven: 8, desc: '偶数1個につき倍率 +8' },
+    many_enthusiast: { addScore: 400, desc: 'メニー系成立時、スコア +400' },
+    roll_memory: { addScorePerReroll: 18, desc: 'リロールするたびに、この加算スコアが +18 成長する' },
+    high_gambler: { addMult: 55, desc: 'リロール残り0回のとき、倍率 +55' },
+    growing_greed: { addMultPerOverkill: 10, desc: '超過ボーナスNeaを獲得するたびに倍率 +10 成長' },
+    supernova_die: { addMultPerPlay: 4, desc: 'その役の累計プレイ回数 × 4 を倍率に加算' },
+    obsidian_cube: { mulMult: 1.85, desc: '常に倍率 ×1.85' },
+    final_act: { mulMult: 3.2, desc: '残りハンドが1のとき、倍率 ×3.2' },
+    midas_cup: { neaPerMax: 2, desc: '最大面1個につき +2 Nea' },
+    crimson_crown: { mulMult: 2.8, desc: '3個以上の揃い役で倍率 ×2.8' },
+    twinned_mirror: { mulMult: 2.5, desc: '有効ダイス5個以上で倍率 ×2.5' },
+    lucky_prism: { mulPerRelic: 1.45, desc: '所持レリック1個につき倍率 ×1.45（乗算で重複）' },
+    chaos_catalyst: { growth: 0.55, desc: 'ダイス増減・面改造ごとに倍率 ×0.55 成長' },
+    golden_ratio: { mulPer10Nea: 0.75, desc: '所持10 Neaごとに倍率 ×0.75 増加' },
+    sleight_of_hand: { passive: '裏早業', desc: '毎ブラインドのリロール +3' },
+    merchant_charm: { passive: '裏商人', desc: 'ショップ価格40% OFF（最低1 Nea）' },
+    extra_hand_glove: { passive: '裏砂時計', desc: '毎ブラインドの最大ハンド数 +1' },
+    left_crest: { mulPerLeft: 1.25, desc: '左のレリック1個につき倍率 ×1.25' },
+    right_crest: { mulPerRight: 1.25, desc: '右のレリック1個につき倍率 ×1.25' },
+    center_throne: { mulMult: 2.2, desc: '中央にあるとき倍率 ×2.2' },
+    edge_warden: { mulMult: 2.2, desc: '端にあるとき倍率 ×2.2' },
+    pair_bond: { addScorePerPair: 50, desc: '隣り合うレリックの組1組につきスコア +50' },
+    aranea_fang: { mulPerDie: 1.38, desc: '有効ダイス1個ごとに倍率 ×1.38' },
+    greed_engine: { addMultPer10: 10, desc: '出目合計10につき倍率 +10' },
+    time_engine: { mulMult: 2.3, desc: '常に倍率 ×2.3／リロール残りがあるとき追加で ×1.25' },
+    midas_engine: { neaPerDie: 2, mulPer10Nea: 0.25, desc: '有効ダイス1個につき +2 Nea／所持10 Neaごとに倍率 +25%' },
+    mirror_engine: { mulPerMirror: 1.5, desc: '両隣とそろう有効ダイス1個につき倍率 ×1.5（乗算）' },
+    eternal_pocket_watch: { extraEdgeRetrigger: 2, desc: '両端の有効ダイスをさらに +2回 再発動' },
+    aranea_resonance: { extraAllRetrigger: 1, desc: 'すべての有効ダイスをさらに +1回 再発動' }
 };
 
 function createSilverRelicFromBase(baseRelic) {
@@ -2815,8 +2823,20 @@ function buyShopTarotSingle(uid) {
     saveGame();
 }
 
+function buyShopTopItem(uid) {
+    const entry = gameState.shop.relics.find(x => x.uid === uid) || gameState.shop.upgrades.find(x => x.uid === uid);
+    if (!entry || entry.sold) return;
+    if (entry.kind === 'relic') {
+        buyShopRelic(uid);
+    } else if (entry.kind === 'tarot_single') {
+        buyShopTarotSingle(uid);
+    } else {
+        buyShopUpgrade(uid);
+    }
+}
+
 function buyShopUpgrade(uid) {
-    const entry = gameState.shop.upgrades.find(x => x.uid === uid);
+    const entry = gameState.shop.upgrades.find(x => x.uid === uid) || gameState.shop.relics.find(x => x.uid === uid);
     if (!entry || entry.sold) return;
 
     const rawCost = entry.kind === 'tome' ? entry.cost : entry.template.cost;
@@ -2905,18 +2925,26 @@ function buyShopUpgrade(uid) {
         return;
     }
 
-    // 多面ダイス / 特殊効果ダイスを追加（既存ダイスはそのまま。上限10個）
+    // 多面ダイス / 特殊効果ダイスを追加
     if (tpl.actionType === 'add_poly_die') {
-        if (gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) return;
-        const def = DIE_TYPES[tpl.addKind] || SPECIAL_DICE[tpl.addKind];
-        if (!def) return;
+        if (gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) {
+            alert(`ダイスの所持上限（${GAME_CONFIG.MAX_DICE_COUNT}個）に達しています。`);
+            return;
+        }
+        const def = (typeof DIE_TYPES !== 'undefined' && DIE_TYPES[tpl.addKind]) || (typeof SPECIAL_DICE !== 'undefined' && SPECIAL_DICE[tpl.addKind]);
+        if (!def) {
+            console.warn('Unknown addKind:', tpl.addKind);
+            return;
+        }
         gameState.nea -= price;
         entry.sold = true;
-        const isSpecial = !!SPECIAL_DICE[tpl.addKind];
-        gameState.dice.push(createDie(gameState.nextDieId++, def.sides, isSpecial ? tpl.addKind : null));
-        notifyChaosCatalyst();
-        sfx.playBuy();
+        const isSpecial = Boolean(typeof SPECIAL_DICE !== 'undefined' && SPECIAL_DICE[tpl.addKind]);
+        const sides = def.sides || 6;
+        gameState.dice.push(createDie(gameState.nextDieId++, sides, isSpecial ? tpl.addKind : null));
+        if (typeof notifyChaosCatalyst === 'function') notifyChaosCatalyst();
+        if (typeof sfx !== 'undefined' && sfx.playBuy) sfx.playBuy();
         renderAll();
+        if (typeof saveGame === 'function') saveGame();
         return;
     }
 
@@ -3220,36 +3248,41 @@ function renderSidebar() {
     const reward = calculateReward(gameState.roundScore, gameState.targetScore, gameState.nea, gameState.levelId, gameState.handsRemaining, gameState.rerollsRemaining);
     els.rewardPreview.innerHTML = `Clear: <strong>${reward.baseNea} Nea</strong> (+${reward.overkillNea} Overkill / +${reward.interestNea} 利子 / 残りボーナス +${(reward.leftoverHandsNea || 0) + (reward.leftoverRerollsNea || 0)})`;
 
-    // 役プレビュー
-    if (gameState.hasRolledThisHand) {
-        const evalRes = evaluateHand(gameState.dice);
-        const calcRes = calculateScore(evalRes, gameState.dice, gameState);
+    // 役プレビュー（確定アニメーション中はリアルタイム更新を優先するため触らない）
+    if (!gameState.isAnimating) {
+        if (gameState.hasRolledThisHand) {
+            const evalRes = evaluateHand(gameState.dice);
+            const calcRes = calculateScore(evalRes, gameState.dice, gameState);
 
-        els.currentHandName.textContent = evalRes.handDef.name + (calcRes.repeatPenalty ? ' (再使用半減)' : '');
-        els.currentHandLevel.textContent = `Lv.${calcRes.handLevel}`;
-        els.currentHandLevel.classList.remove('hidden');
+            els.currentHandName.textContent = evalRes.handDef.name + (calcRes.repeatPenalty ? ' (再使用半減)' : '');
+            els.currentHandLevel.textContent = `Lv.${calcRes.handLevel}`;
+            els.currentHandLevel.classList.remove('hidden');
 
-        if (evalRes.sizeBonus > 0) {
-            els.handSizeBonusTag.textContent = `サイズ補正: ${evalRes.sizeLabel}`;
-            els.handSizeBonusTag.classList.remove('hidden');
+            if (evalRes.sizeBonus > 0) {
+                els.handSizeBonusTag.textContent = `サイズ補正: ${evalRes.sizeLabel}`;
+                els.handSizeBonusTag.classList.remove('hidden');
+            } else {
+                els.handSizeBonusTag.classList.add('hidden');
+            }
+
+            // 確定前は役の基礎値のみ表示し、合計予測スコアは隠す
+            const initChips = calcRes.baseScore + calcRes.sizeBonus;
+            const initMult = calcRes.baseMult + (gameState.tarotMultBonusThisHand || 0);
+            els.previewChips.textContent = formatNumber(initChips);
+            els.previewMult.textContent = formatNumber(initMult);
+            els.predictedScore.textContent = '???';
+
+            const isHot = calcRes.finalScore >= gameState.targetScore || calcRes.totalMult >= 10;
+            els.handPreviewPanel.classList.toggle('on-fire', isHot);
         } else {
+            els.currentHandName.textContent = gameState.phase === 'shop' ? 'IN SHOP' : 'ROLL TO START';
+            els.currentHandLevel.classList.add('hidden');
             els.handSizeBonusTag.classList.add('hidden');
+            els.previewChips.textContent = '0';
+            els.previewMult.textContent = '0';
+            els.predictedScore.textContent = '0';
+            els.handPreviewPanel.classList.remove('on-fire');
         }
-
-        els.previewChips.textContent = formatNumber(calcRes.totalChips);
-        els.previewMult.textContent = calcRes.totalMult;
-        els.predictedScore.textContent = formatNumber(calcRes.finalScore);
-
-        const isHot = calcRes.finalScore >= gameState.targetScore || calcRes.totalMult >= 10;
-        els.handPreviewPanel.classList.toggle('on-fire', isHot);
-    } else {
-        els.currentHandName.textContent = gameState.phase === 'shop' ? 'IN SHOP' : 'ROLL TO START';
-        els.currentHandLevel.classList.add('hidden');
-        els.handSizeBonusTag.classList.add('hidden');
-        els.previewChips.textContent = '0';
-        els.previewMult.textContent = '0';
-        els.predictedScore.textContent = '0';
-        els.handPreviewPanel.classList.remove('on-fire');
     }
 
     els.handsRemaining.textContent = gameState.handsRemaining;
@@ -3520,6 +3553,7 @@ function renderDiceArea() {
 
         stage.addEventListener('click', (e) => {
             showDieTooltip(die, idx, e);
+            if (gameState.isAnimating) return;
             toggleHoldDie(idx);
         });
         stage.addEventListener('mouseenter', (e) => showDieTooltip(die, idx, e));
@@ -3542,7 +3576,10 @@ function renderDiceArea() {
         els.diceArea.appendChild(wrapper);
     });
 
-    setupDragReorder(els.diceArea, '.die-wrapper', moveDie);
+    setupDragReorder(els.diceArea, '.die-wrapper', (fromIdx, toIdx) => {
+        if (gameState.isAnimating) return;
+        moveDie(fromIdx, toIdx);
+    });
 }
 
 function updateControlsState() {
@@ -3578,20 +3615,19 @@ function renderShop() {
     const rerollPrice = getDiscountedCost(gameState.shop.rerollCost);
     els.shopRerollCost.textContent = `${rerollPrice} Nea`;
     els.shopRerollBtn.disabled = gameState.nea < rerollPrice;
-    
-    // Skip Blind ボタンの表示と有効/無効切り替え
+
     if (els.skipBlindBtn && els.skipBlindReward) {
         const skipInfo = getNextBlindSkipInfo();
         els.skipBlindBtn.disabled = !skipInfo.canSkip;
         els.skipBlindReward.textContent = skipInfo.label;
     }
 
-    // Relics shelf と Tarots shelf を分離して描画
     if (els.shopRelicsList) els.shopRelicsList.innerHTML = '';
     if (els.shopTarotSinglesList) els.shopTarotSinglesList.innerHTML = '';
 
     let hasTarotSingle = false;
     gameState.shop.relics.forEach(entry => {
+        // 上段右：タロット単品（1枚固定）
         if (entry.kind === 'tarot_single') {
             hasTarotSingle = true;
             const tpl = entry.template;
@@ -3622,7 +3658,6 @@ function renderShop() {
                 </div>
             `;
 
-            // 1回目タップで説明表示（選択状態）、2回目タップで購入実行
             tarotCard.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (entry.sold) return;
@@ -3633,68 +3668,41 @@ function renderShop() {
                 if (!isSelected) {
                     tarotCard.classList.add('is-selected');
                     if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
-                } else {
-                    if (canBuyTarot) {
-                        buyShopTarotSingle(entry.uid);
-                    }
+                } else if (canBuyTarot) {
+                    buyShopTopItem(entry.uid);
                 }
             });
 
             if (els.shopTarotSinglesList) els.shopTarotSinglesList.appendChild(tarotCard);
             return;
         }
-        const r = entry.relicData;
-        const price = getDiscountedCost(r.cost);
-        const canBuy = !entry.sold && gameState.nea >= price && gameState.relics.length < GAME_CONFIG.MAX_RELIC_SLOTS;
 
-        const isLegendary = r.rarity === 'legendary' || entry.isLegendarySlot;
+        // 上段左：レリック・秘伝書・刻印・ダイス・面改造をすべて統一フォーマットで描画
+        const isRelic = entry.kind === 'relic';
+        const isTome = entry.kind === 'tome';
+        const r = isRelic ? entry.relicData : null;
+        const tpl = (!isRelic && !isTome) ? entry.template : null;
+
+        const icon = isRelic ? r.icon : (isTome ? entry.icon : tpl.icon);
+        const name = isRelic ? r.name : (isTome ? entry.name : tpl.name);
+        const desc = isRelic ? r.desc : (isTome ? entry.desc : tpl.desc);
+        const rawCost = isRelic ? r.cost : (isTome ? entry.cost : tpl.cost);
+        const price = getDiscountedCost(rawCost);
+        const isLegendary = isRelic && (r.rarity === 'legendary' || entry.isLegendarySlot);
+        const typeLabel = isRelic
+            ? (isLegendary ? 'LEGENDARY RELIC' : `${r.rarity.toUpperCase()} RELIC`)
+            : (isTome ? entry.typeLabel : tpl.typeLabel);
+
+        let limitReason = '';
+        if (isRelic && gameState.relics.length >= GAME_CONFIG.MAX_RELIC_SLOTS) limitReason = '枠上限';
+        if (tpl && (tpl.actionType === 'add_die' || tpl.actionType === 'add_poly_die') && gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) limitReason = 'ダイス上限';
+        if (tpl && tpl.actionType === 'remove_die' && gameState.dice.length <= GAME_CONFIG.MIN_DICE_COUNT) limitReason = 'ダイス下限';
+
+        const canBuy = !entry.sold && !limitReason && gameState.nea >= price;
+        const btnText = entry.sold ? '購入済み' : (limitReason || '購入する');
+
         const card = document.createElement('div');
         card.className = `shop-card ${entry.sold ? 'sold-out' : ''} ${isLegendary ? 'legendary-slot' : ''}`;
-        card.innerHTML = `
-            <div>
-                <div class="shop-card-top">
-                    <span class="shop-card-icon">${r.icon}</span>
-                    <span class="shop-card-price">${entry.sold ? 'SOLD' : `${price} Nea`}</span>
-                </div>
-                <div class="shop-card-type">${isLegendary ? '★ LEGENDARY RELIC ★' : `${r.rarity.toUpperCase()} RELIC`}</div>
-                <div class="shop-card-name">${r.name}</div>
-                <p class="shop-card-desc">${r.desc}</p>
-                ${isLegendary ? '<div class="legendary-note">低確率で出現する強力レリック</div>' : ''}
-            </div>
-            <button class="btn ${isLegendary ? 'btn-gold' : 'btn-play'}" ${canBuy ? '' : 'disabled'}>
-                ${entry.sold ? '売却済み' : (gameState.relics.length >= GAME_CONFIG.MAX_RELIC_SLOTS ? '枠上限' : '購入する')}
-            </button>
-        `;
-        card.querySelector('button').addEventListener('click', () => buyShopRelic(entry.uid));
-        els.shopRelicsList.appendChild(card);
-    });
-
-    if (els.shopTarotSinglesList) {
-        const shelf = els.shopTarotSinglesList.closest('.shop-shelf');
-        if (shelf) shelf.style.display = hasTarotSingle ? '' : 'none';
-    }
-
-    // Upgrades shelf
-    els.shopUpgradesList.innerHTML = '';
-    if (els.shopPacksList) els.shopPacksList.innerHTML = '';
-    gameState.shop.upgrades.forEach(entry => {
-        const isTome = entry.kind === 'tome';
-        const name = isTome ? entry.name : entry.template.name;
-        const icon = isTome ? entry.icon : entry.template.icon;
-        const typeLabel = isTome ? entry.typeLabel : entry.template.typeLabel;
-        const desc = isTome ? entry.desc : entry.template.desc;
-        const rawCost = isTome ? entry.cost : entry.template.cost;
-        const price = getDiscountedCost(rawCost);
-
-        let limitBlocked = false;
-        if (!isTome && (entry.template.actionType === 'add_die' || entry.template.actionType === 'add_poly_die' || entry.template.actionType === 'dice_pack') && gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) limitBlocked = true;
-        if (!isTome && (entry.template.actionType === 'tarot_pack' || entry.template.actionType === 'tarot_single') && gameState.tarots.length >= (GAME_CONFIG.MAX_TAROT_SLOTS || 3)) limitBlocked = true;
-        if (!isTome && entry.template.actionType === 'remove_die' && gameState.dice.length <= GAME_CONFIG.MIN_DICE_COUNT) limitBlocked = true;
-
-        const canBuy = !entry.sold && !limitBlocked && gameState.nea >= price;
-
-        const card = document.createElement('div');
-        card.className = `shop-card ${entry.sold ? 'sold-out' : ''}`;
         card.innerHTML = `
             <div>
                 <div class="shop-card-top">
@@ -3705,18 +3713,60 @@ function renderShop() {
                 <div class="shop-card-name">${name}</div>
                 <p class="shop-card-desc">${desc}</p>
             </div>
-            <button class="btn btn-gold" ${canBuy ? '' : 'disabled'}>
-                ${entry.sold ? '購入済み' : (limitBlocked ? '上限/下限' : '購入・使用')}
+            <button type="button" class="btn ${isLegendary ? 'btn-gold' : 'btn-play'}" ${canBuy ? '' : 'disabled'}>
+                ${btnText}
             </button>
         `;
-        card.querySelector('button').addEventListener('click', () => buyShopUpgrade(entry.uid));
+        card.querySelector('button').addEventListener('click', (e) => {
+            e.stopPropagation();
+            buyShopTopItem(entry.uid);
+        });
+        if (els.shopRelicsList) els.shopRelicsList.appendChild(card);
+    });
 
-        const isPack = !isTome && (entry.template.actionType === 'dice_pack' || entry.template.actionType === 'tarot_pack' || entry.template.actionType === 'relic_pack' || entry.template.actionType === 'silver_pack');
-        if (isPack && els.shopPacksList) {
-            els.shopPacksList.appendChild(card);
-        } else {
-            els.shopUpgradesList.appendChild(card);
-        }
+    if (els.shopTarotSinglesList) {
+        const shelf = els.shopTarotSinglesList.closest('.shop-shelf');
+        if (shelf) shelf.style.display = hasTarotSingle ? '' : 'none';
+    }
+
+    if (els.shopUpgradesList) {
+        els.shopUpgradesList.innerHTML = '';
+        const midShelf = els.shopUpgradesList.closest('.shop-shelf');
+        if (midShelf) midShelf.style.display = 'none';
+    }
+    if (els.shopPacksList) els.shopPacksList.innerHTML = '';
+
+    // 下段：パック棚（2枠）
+    gameState.shop.upgrades.forEach(entry => {
+        const tpl = entry.template;
+        if (!tpl) return;
+        const price = getDiscountedCost(tpl.cost);
+        let limitReason = '';
+        if (tpl.actionType === 'dice_pack' && gameState.dice.length >= GAME_CONFIG.MAX_DICE_COUNT) limitReason = 'ダイス上限';
+        if (tpl.actionType === 'tarot_pack' && gameState.tarots.length >= (GAME_CONFIG.MAX_TAROT_SLOTS || 3)) limitReason = 'タロット上限';
+
+        const canBuy = !entry.sold && !limitReason && gameState.nea >= price;
+        const card = document.createElement('div');
+        card.className = `shop-card ${entry.sold ? 'sold-out' : ''}`;
+        card.innerHTML = `
+            <div>
+                <div class="shop-card-top">
+                    <span class="shop-card-icon">${tpl.icon}</span>
+                    <span class="shop-card-price">${entry.sold ? 'SOLD' : `${price} Nea`}</span>
+                </div>
+                <div class="shop-card-type">${tpl.typeLabel}</div>
+                <div class="shop-card-name">${tpl.name}</div>
+                <p class="shop-card-desc">${tpl.desc}</p>
+            </div>
+            <button type="button" class="btn btn-gold" ${canBuy ? '' : 'disabled'}>
+                ${entry.sold ? '購入済み' : (limitReason || '購入する')}
+            </button>
+        `;
+        card.querySelector('button').addEventListener('click', (e) => {
+            e.stopPropagation();
+            buyShopUpgrade(entry.uid);
+        });
+        if (els.shopPacksList) els.shopPacksList.appendChild(card);
     });
 }
 
@@ -4098,3 +4148,657 @@ function handleSkipBlindFromShop() {
     }
     renderAll();
 }
+
+// =========================================================
+// Debug: 合言葉付きお金無限モード ＋ 選択ダイスのみ役判定切替
+// =========================================================
+(function setupDebugInfiniteNea() {
+    const TRIGGER_WORD = 'aranea';
+    const SECRET_PASS = 'aranea999';
+    let keyBuffer = '';
+    window.debugInfiniteNea = false;
+    window.debugEvalHeldOnly = false;
+
+    const debugBar = document.createElement('div');
+    debugBar.id = 'debug-control-bar';
+    debugBar.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:9999;display:none;gap:6px;align-items:center;background:rgba(15,18,28,0.92);border:1px solid #00f0ff;padding:6px 10px;border-radius:8px;font-size:12px;color:#e8f6ff;box-shadow:0 0 12px rgba(0,240,255,0.35);';
+
+    const heldToggleBtn = document.createElement('button');
+    heldToggleBtn.type = 'button';
+    heldToggleBtn.style.cssText = 'cursor:pointer;background:#1e293b;color:#7df2ff;border:1px solid #38bdf8;border-radius:5px;padding:4px 8px;font-weight:700;font-size:11px;';
+    const syncDebugUI = () => {
+        debugBar.style.display = window.debugInfiniteNea ? 'flex' : 'none';
+        heldToggleBtn.textContent = window.debugEvalHeldOnly
+            ? '[DEBUG] 選択(HOLD)のみ役判定: ON'
+            : '[DEBUG] 選択(HOLD)のみ役判定: OFF';
+        heldToggleBtn.style.background = window.debugEvalHeldOnly ? '#0284c7' : '#1e293b';
+        heldToggleBtn.style.color = window.debugEvalHeldOnly ? '#ffffff' : '#7df2ff';
+    };
+
+    heldToggleBtn.addEventListener('click', () => {
+        window.debugEvalHeldOnly = !window.debugEvalHeldOnly;
+        syncDebugUI();
+        if (typeof renderAll === 'function') renderAll();
+    });
+
+    debugBar.appendChild(heldToggleBtn);
+    document.body.appendChild(debugBar);
+
+    window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (!e.key || e.key.length !== 1) return;
+
+        keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-TRIGGER_WORD.length);
+        if (keyBuffer === TRIGGER_WORD) {
+            keyBuffer = '';
+            const input = prompt('[DEBUG] 合言葉を入力してください（解除も同じ合言葉）:');
+            if (input === SECRET_PASS) {
+                window.debugInfiniteNea = !window.debugInfiniteNea;
+                if (!window.debugInfiniteNea) window.debugEvalHeldOnly = false;
+                if (window.debugInfiniteNea && typeof gameState !== 'undefined' && gameState) {
+                    gameState.nea = 999999;
+                }
+                syncDebugUI();
+                if (typeof renderAll === 'function') renderAll();
+                alert(window.debugInfiniteNea ? 'デバッグモード：ON（Nea無限 ＋ 選択ダイス役判定）' : 'デバッグモード：OFF');
+            } else if (input !== null) {
+                alert('合言葉が違います');
+            }
+        }
+    });
+
+    setInterval(() => {
+        if (!window.debugInfiniteNea) return;
+        if (typeof gameState !== 'undefined' && gameState && gameState.nea < 999999) {
+            gameState.nea = 999999;
+            if (els && els.neaCount) els.neaCount.textContent = gameState.nea;
+            if (typeof updateShopAffordability === 'function') updateShopAffordability();
+        }
+    }, 250);
+})();
+
+// =========================================================
+// Achievements System (全20種・完全独立モジュール・絵文字なし)
+// =========================================================
+(function setupAchievementSystem() {
+    const STORAGE_KEY = 'aranea_dice_achievements_v1';
+
+    const maxRelics = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MAX_RELIC_SLOTS) || 7;
+    const maxDice = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MAX_DICE_COUNT) || 25;
+    const minDice = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MIN_DICE_COUNT) || 3;
+
+    const ACHIEVEMENTS = [
+        { id: 'first_defeat_a1s', badge: '01', name: '洗礼', desc: 'Ante 1 の Small Blind で敗北する' },
+        { id: 'clear_ante8', badge: '02', name: '蜘蛛の巣の制覇者', desc: 'Ante 8 ボスを撃破しゲームをクリアする' },
+        { id: 'endless_12', badge: '03', name: 'エンドレスの深淵', desc: 'エンドレスモードで Ante 12 に到達する' },
+        { id: 'endless_20', badge: '04', name: '限界突破の果て', desc: 'エンドレスモードで Ante 20 に到達する' },
+        { id: 'one_hand_clear', badge: '05', name: '一撃必殺', desc: '1ハンド単体で目標スコア以上を出す' },
+        { id: 'overkill_10x', badge: '06', name: '圧倒的オーバーキル', desc: '1ハンド単体で目標スコアの10倍以上を出す' },
+        { id: 'score_1e8', badge: '07', name: '一億の領域', desc: '1ハンドで 100,000,000（1億）以上のスコアを出す' },
+        { id: 'score_1e20', badge: '08', name: '天文学的数値', desc: '1ハンドで 1e20 以上のスコアを出す' },
+        { id: 'score_1e100', badge: '09', name: 'グーゴル（1e100）到達', desc: '1ハンドで 1e100 以上のスコアを出す' },
+        { id: 'rich_150', badge: '10', name: '大富豪の懐', desc: '所持金が 150 Nea 以上になる' },
+        { id: 'own_legendary', badge: '11', name: '伝説の収集家', desc: '伝説（Legendary）レリックを所持する' },
+        { id: 'own_silver', badge: '12', name: '禁忌の銀器', desc: '「裏レリック」または「裏タロット」を所持する' },
+        { id: 'full_relics', badge: '13', name: 'フル装備', desc: `レリックを上限（${maxRelics}個）まで所持する` },
+        { id: 'dice_army_max', badge: '14', name: '大軍団の行進', desc: `手持ちダイスを上限（${maxDice}個）まで増やす` },
+        { id: 'minimalist_min', badge: '15', name: '極限のミニマリスト', desc: `手持ちダイスを下限（${minDice}個）まで削減する` },
+        { id: 'roll_100', badge: '16', name: '100面の奇跡', desc: 'ダイスの出目で「100」を出す' },
+        { id: 'secret_67', badge: '17', name: '隠し役「67」発見', desc: '隠し役「シックスセブン」を成立させる' },
+        { id: 'top_hand', badge: '18', name: '多面体マスター', desc: '「グランドストレート」または「メニーメニーダイス」を成立させる' },
+        { id: 'retrigger_25', badge: '19', name: '無限連鎖の共鳴', desc: '1ハンド中のダイス発動回数が合計25回以上になる' },
+        { id: 'hand_lv10', badge: '20', name: '熟練の錬金術師', desc: 'いずれかの役レベルを Lv.10 以上にする' }
+    ];
+
+    let unlockedMap = {};
+    try {
+        unlockedMap = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+    } catch (e) {
+        unlockedMap = {};
+    }
+
+    function saveAchievements() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(unlockedMap));
+        } catch (e) {}
+    }
+
+    const toastWrap = document.createElement('div');
+    toastWrap.style.cssText = 'position:fixed;top:16px;right:16px;z-index:10000;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
+    document.body.appendChild(toastWrap);
+
+    function showUnlockToast(ach) {
+        const toast = document.createElement('div');
+        toast.style.cssText = 'background:rgba(12,18,32,0.96);border:1.5px solid #ffd24d;border-radius:10px;padding:10px 14px;color:#fff;box-shadow:0 0 18px rgba(255,210,77,0.45);display:flex;align-items:center;gap:12px;min-width:250px;transform:translateX(120%);transition:transform 0.3s ease,opacity 0.3s ease;';
+        toast.innerHTML = `
+            <span style="font-family:monospace;font-size:15px;font-weight:800;color:#0b1020;background:#ffd24d;border-radius:6px;padding:4px 8px;">#${ach.badge}</span>
+            <div>
+                <div style="font-size:10px;color:#ffd24d;font-weight:800;letter-spacing:0.08em;">ACHIEVEMENT UNLOCKED</div>
+                <div style="font-size:13px;font-weight:800;color:#ffffff;">${ach.name}</div>
+                <div style="font-size:11px;color:#b8cde0;">${ach.desc}</div>
+            </div>
+        `;
+        toastWrap.appendChild(toast);
+        requestAnimationFrame(() => { toast.style.transform = 'translateX(0)'; });
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateX(120%)';
+            setTimeout(() => toast.remove(), 350);
+        }, 3800);
+    }
+
+    function unlock(id) {
+        if (window.debugInfiniteNea) return;
+        if (unlockedMap[id]) return;
+        const ach = ACHIEVEMENTS.find(a => a.id === id);
+        if (!ach) return;
+        unlockedMap[id] = Date.now();
+        saveAchievements();
+        showUnlockToast(ach);
+        updateAchievementButtons();
+    }
+    const modal = document.createElement('div');
+    modal.id = 'achievements-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(4,7,14,0.86);z-index:9998;display:none;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px);';
+    modal.innerHTML = `
+        <div style="background:#0d1424;border:1.5px solid #38bdf8;border-radius:14px;max-width:680px;width:100%;max-height:84vh;display:flex;flex-direction:column;box-shadow:0 0 30px rgba(0,240,255,0.25);overflow:hidden;">
+            <div style="padding:14px 18px;border-bottom:1px solid #1e2d45;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                    <div style="font-size:18px;font-weight:800;color:#00f0ff;">ACHIEVEMENTS（実績一覧）</div>
+                    <div id="ach-progress-text" style="font-size:12px;color:#94a3b8;margin-top:2px;">達成状況: 0 / 20</div>
+                </div>
+                <button id="ach-close-btn" type="button" class="btn btn-secondary" style="padding:6px 14px;">閉じる</button>
+            </div>
+            <div id="ach-grid-body" style="padding:14px 18px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;"></div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+    modal.querySelector('#ach-close-btn').addEventListener('click', () => { modal.style.display = 'none'; });
+
+    function openAchievementsModal() {
+        const count = Object.keys(unlockedMap).length;
+        modal.querySelector('#ach-progress-text').textContent = `達成状況: ${count} / ${ACHIEVEMENTS.length}（デバッグモード中は解除されません）`;
+        const grid = modal.querySelector('#ach-grid-body');
+        grid.innerHTML = ACHIEVEMENTS.map(a => {
+            const done = Boolean(unlockedMap[a.id]);
+            return `
+                <div style="background:${done ? 'rgba(16,38,56,0.9)' : 'rgba(15,20,32,0.75)'};border:1px solid ${done ? '#ffd24d' : '#263449'};border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:10px;opacity:${done ? '1' : '0.62'};">
+                    <span style="font-family:monospace;font-size:13px;font-weight:800;color:${done ? '#0b1020' : '#64748b'};background:${done ? '#ffd24d' : '#1e293b'};border-radius:6px;padding:5px 8px;flex-shrink:0;">${done ? '#' + a.badge : 'LOCK'}</span>
+                    <div style="min-width:0;">
+                        <div style="font-size:13px;font-weight:800;color:${done ? '#ffd24d' : '#94a3b8'};">${a.name}</div>
+                        <div style="font-size:11px;color:${done ? '#e2e8f0' : '#64748b'};line-height:1.35;margin-top:2px;">${a.desc}</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+        modal.style.display = 'flex';
+    }
+
+    let homeAchBtn = null;
+    let menuAchBtn = null;
+
+    function updateAchievementButtons() {
+        const label = `実績 (${Object.keys(unlockedMap).length}/${ACHIEVEMENTS.length})`;
+        if (homeAchBtn) homeAchBtn.textContent = label;
+        if (menuAchBtn) menuAchBtn.textContent = label;
+    }
+
+    function injectAchievementButtons() {
+        const homeAnchor = document.getElementById('menu-hands-btn') || document.getElementById('menu-settings-btn');
+        if (homeAnchor && !document.getElementById('home-achievements-btn')) {
+            homeAchBtn = document.createElement('button');
+            homeAchBtn.id = 'home-achievements-btn';
+            homeAchBtn.type = 'button';
+            homeAchBtn.className = homeAnchor.className;
+            homeAchBtn.addEventListener('click', openAchievementsModal);
+            homeAnchor.parentElement.insertBefore(homeAchBtn, homeAnchor.nextSibling);
+        }
+
+        const menuAnchor = document.getElementById('run-info-btn') || document.getElementById('settings-btn');
+        if (menuAnchor && !document.getElementById('menu-achievements-btn')) {
+            menuAchBtn = document.createElement('button');
+            menuAchBtn.id = 'menu-achievements-btn';
+            menuAchBtn.type = 'button';
+            menuAchBtn.className = menuAnchor.className;
+            menuAchBtn.addEventListener('click', () => {
+                if (els && els.sidebarMenuPanel) els.sidebarMenuPanel.classList.add('hidden');
+                openAchievementsModal();
+            });
+            menuAnchor.parentElement.insertBefore(menuAchBtn, menuAnchor.nextSibling);
+        }
+        updateAchievementButtons();
+    }
+
+    injectAchievementButtons();
+
+    setInterval(() => {
+        injectAchievementButtons();
+        if (window.debugInfiniteNea) return;
+        if (typeof gameState === 'undefined' || !gameState) return;
+
+        const curMaxRelics = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MAX_RELIC_SLOTS) || 7;
+        const curMaxDice = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MAX_DICE_COUNT) || 25;
+        const curMinDice = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.MIN_DICE_COUNT) || 3;
+
+        if (gameState.phase === 'gameover' && gameState.ante === 1 && gameState.blindIndex === 0) {
+            unlock('first_defeat_a1s');
+        }
+        if (gameState.phase === 'victory' || gameState.ante >= 9) unlock('clear_ante8');
+        if (gameState.ante >= 12) unlock('endless_12');
+        if (gameState.ante >= 20) unlock('endless_20');
+
+        const best = (gameState.stats && gameState.stats.bestHandScore) || 0;
+        if (best >= 1e8) unlock('score_1e8');
+        if (best >= 1e20) unlock('score_1e20');
+        if (best >= 1e100) unlock('score_1e100');
+        if (gameState.phase === 'play' && gameState.roundScore >= gameState.targetScore && gameState.handsRemaining >= (gameState.maxHands - 1)) {
+            unlock('one_hand_clear');
+        }
+        if (gameState.targetScore > 0 && best >= gameState.targetScore * 10) {
+            unlock('overkill_10x');
+        }
+
+        if ((gameState.nea || 0) >= 150) unlock('rich_150');
+        const relics = gameState.relics || [];
+        const tarots = gameState.tarots || [];
+        if (relics.some(r => r.rarity === 'legendary')) unlock('own_legendary');
+        if (relics.some(r => r.isSilver) || tarots.some(t => t.isSilver)) unlock('own_silver');
+        if (relics.length >= curMaxRelics) unlock('full_relics');
+
+        const dice = gameState.dice || [];
+        if (dice.length >= curMaxDice) unlock('dice_army_max');
+        if (dice.length > 0 && dice.length <= curMinDice) unlock('minimalist_min');
+
+        if (gameState.hasRolledThisHand && dice.length > 0) {
+            if (dice.some(d => d.faces[d.currentFaceIndex] === 100)) unlock('roll_100');
+            if (typeof evaluateHand === 'function' && typeof calculateScore === 'function') {
+                const ev = evaluateHand(dice);
+                if (ev && ev.handDef) {
+                    if (ev.handDef.id === 'six_seven') unlock('secret_67');
+                    if (ev.handDef.id === 'grand_straight' || ev.handDef.id === 'many_many_of_a_kind') unlock('top_hand');
+                }
+                const sc = calculateScore(ev, dice, gameState);
+                if (sc && sc.dieTriggers && sc.dieTriggers.length >= 25) {
+                    unlock('retrigger_25');
+                }
+            }
+        }
+
+        const levels = Object.values(gameState.handLevels || {});
+        if (levels.some(lv => lv >= 10)) unlock('hand_lv10');
+    }, 450);
+})();
+
+// =========================================================
+// Core Wrapper: logic.js を純粋関数に保ったままデバッグ役判定を適用
+// =========================================================
+(function wrapEvaluateHandForDebug() {
+    if (typeof window.evaluateHand !== 'function') return;
+    const origEvaluateHand = window.evaluateHand;
+    window.evaluateHand = function(diceList) {
+        if (window.debugInfiniteNea && window.debugEvalHeldOnly && Array.isArray(diceList)) {
+            const heldOnly = diceList.filter(d => d && d.held);
+            if (heldOnly.length > 0) {
+                return origEvaluateHand(heldOnly);
+            }
+        }
+        return origEvaluateHand(diceList);
+    };
+})();
+
+// =========================================================
+// Seed System
+// =========================================================
+(function setupSeedSystemV2() {
+    if (window.__seedSystemV2Loaded) return;
+    window.__seedSystemV2Loaded = true;
+
+    const origRandom = Math.random;
+    let activeCustomSeed = '';
+    let seededRng = null;
+
+    function hashSeed(str) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+    }
+
+    function createMulberry32(seedNum) {
+        let a = seedNum >>> 0;
+        return function() {
+            a |= 0;
+            a = a + 0x6D2B79F5 | 0;
+            let t = Math.imul(a ^ a >>> 15, 1 | a);
+            t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+            return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        };
+    }
+
+    function generateRandomSeedCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let res = '';
+        for (let i = 0; i < 8; i++) {
+            res += chars.charAt(Math.floor(origRandom() * chars.length));
+        }
+        return res;
+    }
+
+    Math.random = function() {
+        if (seededRng) return seededRng();
+        return origRandom();
+    };
+
+    window.applyCustomSeed = function(seedStr) {
+        const clean = String(seedStr || '').trim().toUpperCase();
+        if (!clean) {
+            activeCustomSeed = '';
+            seededRng = null;
+            updateSeedUI();
+            return '';
+        }
+        activeCustomSeed = clean;
+        seededRng = createMulberry32(hashSeed(clean));
+        if (typeof gameState !== 'undefined' && gameState) {
+            gameState.runSeed = clean;
+        }
+        updateSeedUI();
+        return clean;
+    };
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest('button');
+        if (!btn) return;
+        const id = btn.id || '';
+        if (id === 'start-game' || id === 'restart-btn' || id === 'victory-restart-btn' || id === 'restart-run-btn') {
+            const code = activeCustomSeed || generateRandomSeedCode();
+            seededRng = createMulberry32(hashSeed(code));
+            window.__pendingRunSeed = code;
+        }
+    }, true);
+
+    const seedModal = document.createElement('div');
+    seedModal.style.cssText = 'position:fixed;inset:0;background:rgba(4,7,14,0.86);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px);';
+    seedModal.innerHTML = `
+        <div style="background:#0d1424;border:1.5px solid #38bdf8;border-radius:14px;max-width:440px;width:100%;padding:18px 20px;box-shadow:0 0 28px rgba(0,240,255,0.25);color:#e2e8f0;">
+            <div style="font-size:17px;font-weight:800;color:#00f0ff;margin-bottom:6px;">SEED SETTINGS（シード値管理）</div>
+            <p style="font-size:12px;color:#94a3b8;line-height:1.45;margin-bottom:14px;">現在のランのシード値をコピーしたり、任意のシード値を指定して同じ展開で新しいランを開始できます。</p>
+            <div style="background:#131d31;border:1px solid #263752;border-radius:8px;padding:10px 12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                    <div style="font-size:10px;color:#64748b;">CURRENT RUN SEED</div>
+                    <div id="seed-current-val" style="font-family:monospace;font-size:16px;font-weight:800;color:#ffd24d;letter-spacing:0.1em;">--------</div>
+                </div>
+                <button id="seed-copy-btn" type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;">コピー</button>
+            </div>
+            <div style="margin-bottom:14px;">
+                <div style="font-size:11px;color:#94a3b8;margin-bottom:5px;">次回ランのシード指定（空欄でランダムに戻す）</div>
+                <div style="display:flex;gap:8px;">
+                    <input id="seed-input-box" type="text" maxlength="16" placeholder="例: ARANEA77" style="flex:1;background:#090e1a;border:1px solid #334155;border-radius:6px;padding:8px 10px;color:#fff;font-family:monospace;font-size:14px;text-transform:uppercase;">
+                    <button id="seed-apply-btn" type="button" class="btn btn-play" style="padding:8px 14px;font-size:12px;">セット</button>
+                </div>
+                <div id="seed-status-msg" style="font-size:11px;color:#38bdf8;margin-top:6px;">現在の予約シード: ランダム</div>
+            </div>
+            <div style="text-align:right;">
+                <button id="seed-close-btn" type="button" class="btn btn-secondary" style="padding:6px 16px;">閉じる</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(seedModal);
+
+    function openSeedModal() {
+        const cur = (typeof gameState !== 'undefined' && gameState && gameState.runSeed) || '未開始';
+        seedModal.querySelector('#seed-current-val').textContent = cur;
+        seedModal.querySelector('#seed-input-box').value = activeCustomSeed;
+        seedModal.querySelector('#seed-status-msg').textContent = activeCustomSeed
+            ? `現在の予約シード: ${activeCustomSeed}（次の新規ランから適用）`
+            : '現在の予約シード: ランダム';
+        seedModal.style.display = 'flex';
+    }
+
+    seedModal.addEventListener('click', (e) => { if (e.target === seedModal) seedModal.style.display = 'none'; });
+    seedModal.querySelector('#seed-close-btn').addEventListener('click', () => { seedModal.style.display = 'none'; });
+
+    seedModal.querySelector('#seed-copy-btn').addEventListener('click', () => {
+        const cur = (typeof gameState !== 'undefined' && gameState && gameState.runSeed) || '';
+        if (!cur) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(cur).catch(() => {});
+        seedModal.querySelector('#seed-status-msg').textContent = `シード「${cur}」をコピーしました`;
+    });
+
+    seedModal.querySelector('#seed-apply-btn').addEventListener('click', () => {
+        const val = seedModal.querySelector('#seed-input-box').value;
+        const applied = window.applyCustomSeed(val);
+        seedModal.querySelector('#seed-status-msg').textContent = applied
+            ? `予約シード「${applied}」をセットしました（新規ラン開始時から適用）`
+            : '予約シードを解除しました（次回からランダム）';
+    });
+
+    let homeSeedBtn = null;
+    let menuSeedBtn = null;
+
+    function updateSeedUI() {
+        const cur = (typeof gameState !== 'undefined' && gameState && gameState.runSeed) || '';
+        const label = cur ? `SEED: ${cur}` : (activeCustomSeed ? `予約SEED: ${activeCustomSeed}` : 'SEED設定');
+        if (homeSeedBtn) homeSeedBtn.textContent = label;
+        if (menuSeedBtn) menuSeedBtn.textContent = label;
+    }
+
+    function injectSeedButtons() {
+        const homeAnchor = document.getElementById('home-achievements-btn') || document.getElementById('menu-hands-btn');
+        if (homeAnchor && !document.getElementById('home-seed-btn')) {
+            homeSeedBtn = document.createElement('button');
+            homeSeedBtn.id = 'home-seed-btn';
+            homeSeedBtn.type = 'button';
+            homeSeedBtn.className = homeAnchor.className;
+            homeSeedBtn.addEventListener('click', openSeedModal);
+            homeAnchor.parentElement.insertBefore(homeSeedBtn, homeAnchor.nextSibling);
+        }
+
+        const menuAnchor = document.getElementById('menu-achievements-btn') || document.getElementById('run-info-btn');
+        if (menuAnchor && !document.getElementById('menu-seed-btn')) {
+            menuSeedBtn = document.createElement('button');
+            menuSeedBtn.id = 'menu-seed-btn';
+            menuSeedBtn.type = 'button';
+            menuSeedBtn.className = menuAnchor.className;
+            menuSeedBtn.addEventListener('click', () => {
+                if (els && els.sidebarMenuPanel) els.sidebarMenuPanel.classList.add('hidden');
+                openSeedModal();
+            });
+            menuAnchor.parentElement.insertBefore(menuSeedBtn, menuAnchor.nextSibling);
+        }
+    }
+
+    let lastStateRef = null;
+    setInterval(() => {
+        injectSeedButtons();
+        if (typeof gameState !== 'undefined' && gameState) {
+            if (gameState !== lastStateRef) {
+                lastStateRef = gameState;
+                if (!gameState.runSeed) {
+                    const code = window.__pendingRunSeed || activeCustomSeed || generateRandomSeedCode();
+                    gameState.runSeed = code;
+                    if (!seededRng) seededRng = createMulberry32(hashSeed(code));
+                }
+            }
+        }
+        updateSeedUI();
+    }, 300);
+})();
+
+// =========================================================
+// Collection System
+// =========================================================
+(function setupCollectionSystem() {
+    if (window.__collectionSystemLoaded) return;
+    window.__collectionSystemLoaded = true;
+
+    const STORAGE_KEY = 'aranea_dice_collection_v1';
+
+    let colData = { relics: {}, tarots: {}, specialDice: {}, passives: {} };
+    try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        colData = {
+            relics: parsed.relics || {},
+            tarots: parsed.tarots || {},
+            specialDice: parsed.specialDice || {},
+            passives: parsed.passives || {}
+        };
+    } catch (e) {}
+
+    function saveCol() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(colData));
+        } catch (e) {}
+    }
+
+    function getCounts() {
+        const allRelics = (typeof RELICS !== 'undefined' && Array.isArray(RELICS)) ? RELICS : new Array();
+        const allTarots = (typeof TAROT_CARDS !== 'undefined') ? Object.values(TAROT_CARDS) : new Array();
+        const allSpecial = (typeof SPECIAL_DICE !== 'undefined') ? Object.values(SPECIAL_DICE) : new Array();
+        const allPassives = (typeof DIE_PASSIVES !== 'undefined') ? Object.values(DIE_PASSIVES) : new Array();
+
+        const foundRelics = allRelics.filter(r => colData.relics[r.id]).length;
+        const foundTarots = allTarots.filter(t => colData.tarots[t.id]).length;
+        const foundSpecial = allSpecial.filter(s => colData.specialDice[s.id]).length;
+        const foundPassives = allPassives.filter(p => colData.passives[p.id]).length;
+
+        const total = allRelics.length + allTarots.length + allSpecial.length + allPassives.length;
+        const found = foundRelics + foundTarots + foundSpecial + foundPassives;
+        return { found, total, allRelics, allTarots, allSpecial, allPassives };
+    }
+
+    const colModal = document.createElement('div');
+    colModal.style.cssText = 'position:fixed;inset:0;background:rgba(4,7,14,0.86);z-index:9998;display:none;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px);';
+    colModal.innerHTML = `
+        <div style="background:#0d1424;border:1.5px solid #a855f7;border-radius:14px;max-width:760px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 0 30px rgba(168,85,247,0.28);overflow:hidden;">
+            <div style="padding:14px 18px;border-bottom:1px solid #1e2d45;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                    <div style="font-size:18px;font-weight:800;color:#d8b4fe;">COLLECTION（発見図鑑）</div>
+                    <div id="col-summary-text" style="font-size:12px;color:#94a3b8;margin-top:2px;">発見率: 0 / 0</div>
+                </div>
+                <button id="col-close-btn" type="button" class="btn btn-secondary" style="padding:6px 14px;">閉じる</button>
+            </div>
+            <div id="col-tabs" style="display:flex;gap:6px;padding:10px 18px;border-bottom:1px solid #1e2d45;background:#090e1a;">
+                <button type="button" data-tab="relics" class="btn btn-play" style="padding:5px 12px;font-size:12px;">レリック</button>
+                <button type="button" data-tab="tarots" class="btn btn-secondary" style="padding:5px 12px;font-size:12px;">タロット</button>
+                <button type="button" data-tab="specialDice" class="btn btn-secondary" style="padding:5px 12px;font-size:12px;">特殊ダイス</button>
+                <button type="button" data-tab="passives" class="btn btn-secondary" style="padding:5px 12px;font-size:12px;">ダイス刻印</button>
+            </div>
+            <div id="col-grid-body" style="padding:14px 18px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;"></div>
+        </div>
+    `;
+    document.body.appendChild(colModal);
+
+    let currentTab = 'relics';
+    colModal.addEventListener('click', (e) => { if (e.target === colModal) colModal.style.display = 'none'; });
+    colModal.querySelector('#col-close-btn').addEventListener('click', () => { colModal.style.display = 'none'; });
+
+    colModal.querySelectorAll('#col-tabs button').forEach(btn => {
+        btn.addEventListener('click', () => {
+            currentTab = btn.dataset.tab;
+            colModal.querySelectorAll('#col-tabs button').forEach(b => {
+                b.className = b === btn ? 'btn btn-play' : 'btn btn-secondary';
+            });
+            renderColGrid();
+        });
+    });
+
+    function renderColGrid() {
+        const c = getCounts();
+        const pct = c.total > 0 ? Math.floor((c.found / c.total) * 100) : 0;
+        colModal.querySelector('#col-summary-text').textContent = `総合発見率: ${c.found} / ${c.total} (${pct}%)`;
+
+        let list = new Array();
+        let map = {};
+        if (currentTab === 'relics') { list = c.allRelics; map = colData.relics; }
+        if (currentTab === 'tarots') { list = c.allTarots; map = colData.tarots; }
+        if (currentTab === 'specialDice') { list = c.allSpecial; map = colData.specialDice; }
+        if (currentTab === 'passives') { list = c.allPassives; map = colData.passives; }
+
+        const grid = colModal.querySelector('#col-grid-body');
+        grid.innerHTML = list.map(item => {
+            const seen = Boolean(map[item.id]);
+            const sub = item.rarity ? item.rarity.toUpperCase() : (item.sides ? `d${item.sides}` : 'ITEM');
+            return `
+                <div style="background:${seen ? 'rgba(22,28,48,0.92)' : 'rgba(12,16,26,0.75)'};border:1px solid ${seen ? '#a855f7' : '#1e293b'};border-radius:8px;padding:10px 12px;opacity:${seen ? '1' : '0.5'};">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                        <span style="font-size:10px;font-weight:700;color:${seen ? '#c084fc' : '#475569'};">${seen ? sub : 'UNKNOWN'}</span>
+                        <span style="font-size:10px;color:${seen ? '#38bdf8' : '#475569'};">${seen ? 'DISCOVERED' : '未発見'}</span>
+                    </div>
+                    <div style="font-size:13px;font-weight:800;color:${seen ? '#f8fafc' : '#64748b'};margin-bottom:3px;">${seen ? item.name : '？？？'}</div>
+                    <div style="font-size:11px;color:${seen ? '#cbd5e1' : '#475569'};line-height:1.35;">${seen ? item.desc : 'ゲーム内で獲得すると図鑑に登録されます'}</div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    window.openCollectionModal = function() {
+        renderColGrid();
+        colModal.style.display = 'flex';
+    };
+
+    let homeColBtn = null;
+    let menuColBtn = null;
+
+    function updateColButtons() {
+        const c = getCounts();
+        const label = `図鑑 (${c.found}/${c.total})`;
+        if (homeColBtn) homeColBtn.textContent = label;
+        if (menuColBtn) menuColBtn.textContent = label;
+    }
+
+    function injectColButtons() {
+        const homeAnchor = document.getElementById('home-seed-btn') || document.getElementById('home-achievements-btn') || document.getElementById('menu-hands-btn');
+        if (homeAnchor && !document.getElementById('home-collection-btn')) {
+            homeColBtn = document.createElement('button');
+            homeColBtn.id = 'home-collection-btn';
+            homeColBtn.type = 'button';
+            homeColBtn.className = homeAnchor.className;
+            homeColBtn.addEventListener('click', window.openCollectionModal);
+            homeAnchor.parentElement.insertBefore(homeColBtn, homeAnchor.nextSibling);
+        }
+
+        const menuAnchor = document.getElementById('menu-seed-btn') || document.getElementById('menu-achievements-btn') || document.getElementById('run-info-btn');
+        if (menuAnchor && !document.getElementById('menu-collection-btn')) {
+            menuColBtn = document.createElement('button');
+            menuColBtn.id = 'menu-collection-btn';
+            menuColBtn.type = 'button';
+            menuColBtn.className = menuAnchor.className;
+            menuColBtn.addEventListener('click', () => {
+                if (els && els.sidebarMenuPanel) els.sidebarMenuPanel.classList.add('hidden');
+                window.openCollectionModal();
+            });
+            menuAnchor.parentElement.insertBefore(menuColBtn, menuAnchor.nextSibling);
+        }
+        updateColButtons();
+    }
+
+    setInterval(() => {
+        injectColButtons();
+        if (window.debugInfiniteNea) return;
+        if (typeof gameState === 'undefined' || !gameState) return;
+
+        let changed = false;
+        (gameState.relics || new Array()).forEach(r => {
+            const baseId = r.isSilver && r.baseRelicId ? r.baseRelicId : r.id;
+            if (baseId && !colData.relics[baseId]) { colData.relics[baseId] = 1; changed = true; }
+        });
+        (gameState.tarots || new Array()).forEach(t => {
+            const baseId = t.isSilver && t.baseTarotId ? t.baseTarotId : (t.tarotKind || t.id);
+            if (baseId && !colData.tarots[baseId]) { colData.tarots[baseId] = 1; changed = true; }
+        });
+        (gameState.dice || new Array()).forEach(d => {
+            if (d.specialDie && !colData.specialDice[d.specialDie]) { colData.specialDice[d.specialDie] = 1; changed = true; }
+            if (d.passiveDie && !colData.passives[d.passiveDie]) { colData.passives[d.passiveDie] = 1; changed = true; }
+        });
+
+        if (changed) {
+            saveCol();
+            updateColButtons();
+        }
+    }, 500);
+})();

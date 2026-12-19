@@ -1741,36 +1741,16 @@ html, body {
     max-width: 520px;
 }
 
-/* 特殊効果ダイス：面強化（enh-*）とは別に、ダイス自体の色で区別する */
-.die.die-special-crimson {
-    background: linear-gradient(160deg, #ffe0e4 0%, #ff99a4 100%);
-    border-color: #ff4757;
-}
-.die.die-special-golden {
-    background: linear-gradient(160deg, #fff1b8 0%, #ffd24d 100%);
-    border-color: #d99400;
-}
-.die.die-special-glassdie {
-    background: linear-gradient(160deg, rgba(215, 249, 255, 0.92) 0%, rgba(135, 224, 245, 0.78) 100%);
-    border-color: #7df2ff;
-}
-.die.die-special-iron {
-    background: linear-gradient(160deg, #3a4656 0%, #1c2531 100%);
-    border-color: #8fa3b8;
-}
-.die.die-special-iron .die-num { color: #e8eef4; }
-.die.die-special-abyss {
-    background: linear-gradient(160deg, #2a1a3e 0%, #120818 100%);
-    border-color: #a55eea;
-}
-.die.die-special-abyss .die-num { color: #d9c2ff; }
-.die.die-special-jackpot {
-    background: linear-gradient(160deg, #fff7e0 0%, #ffcf4d 100%);
-    border-color: #e09600;
-}
-.die.die-special-serene {
-    background: linear-gradient(160deg, #e8e2ff 0%, #b8a8f0 100%);
-    border-color: #a55eea;
+.die-num {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    font-family: var(--font-mono);
+    font-weight: 800;
+    font-size: 1.9rem;
+    color: #161d24;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 /* Hands Reference Table */
@@ -2443,31 +2423,58 @@ body {
 .menu-item,
 .forge-face-btn { touch-action: manipulation; }
 
-/* ダイス個数に応じたサイズ（多いほど小さく、全部見えるようにする） */
+/* ダイス個数に応じたサイズ（6個〜最大180個まで段階縮小＆多面体の数字も連動縮小） */
 .dice-area[data-dice-count="6"] .die { width: 78px; height: 78px; }
+.dice-area[data-dice-count="6"] .die .die-num { font-size: 1.75rem !important; }
+
 .dice-area[data-dice-count="7"] .die { width: 72px; height: 72px; }
+.dice-area[data-dice-count="7"] .die .die-num { font-size: 1.6rem !important; }
+
 .dice-area[data-dice-count="8"] .die { width: 68px; height: 68px; }
+.dice-area[data-dice-count="8"] .die .die-num { font-size: 1.5rem !important; }
+
 .dice-area[data-dice-count="9"] .die { width: 64px; height: 64px; }
+.dice-area[data-dice-count="9"] .die .die-num { font-size: 1.4rem !important; }
+
 .dice-area[data-dice-count="10"] .die { width: 60px; height: 60px; }
 .dice-area[data-dice-count="11"] .die { width: 58px; height: 58px; }
 .dice-area[data-dice-count="12"] .die { width: 56px; height: 56px; }
+.dice-area[data-dice-count="10"] .die .die-num,
+.dice-area[data-dice-count="11"] .die .die-num,
+.dice-area[data-dice-count="12"] .die .die-num { font-size: 1.25rem !important; }
+
 .dice-area[data-dice-count="13"] .die { width: 54px; height: 54px; }
 .dice-area[data-dice-count="14"] .die { width: 52px; height: 52px; }
 .dice-area[data-dice-count="15"] .die,
 .dice-area[data-dice-count="16"] .die { width: 50px; height: 50px; }
 .dice-area[data-dice-count="17"] .die,
 .dice-area[data-dice-count="18"] .die { width: 48px; height: 48px; }
-.dice-area[data-dice-count="10"] .die-num,
-.dice-area[data-dice-count="11"] .die-num,
-.dice-area[data-dice-count="12"] .die-num { font-size: 1.45rem; }
-.dice-area[data-dice-count="13"] .die-num,
-.dice-area[data-dice-count="14"] .die-num,
-.dice-area[data-dice-count="15"] .die-num,
-.dice-area[data-dice-count="16"] .die-num,
-.dice-area[data-dice-count="17"] .die-num,
-.dice-area[data-dice-count="18"] .die-num { font-size: 1.2rem; }
+.dice-area[data-dice-count="13"] .die .die-num,
+.dice-area[data-dice-count="14"] .die .die-num,
+.dice-area[data-dice-count="15"] .die .die-num,
+.dice-area[data-dice-count="16"] .die .die-num,
+.dice-area[data-dice-count="17"] .die .die-num,
+.dice-area[data-dice-count="18"] .die .die-num { font-size: 1.05rem !important; }
+
 .dice-area[data-dice-count="13"] .pip,
-.dice-area[data-dice-count="18"] .pip { width: 10px; height: 10px; }
+.dice-area[data-dice-count="14"] .pip,
+.dice-area[data-dice-count="15"] .pip,
+.dice-area[data-dice-count="16"] .pip,
+.dice-area[data-dice-count="17"] .pip,
+.dice-area[data-dice-count="18"] .pip { width: 9px; height: 9px; }
+
+/* 19個以上〜180個（19個以上はCSS属性セレクタで一括対応し、巨大化を防ぐ） */
+.dice-area:not([data-dice-count="1"]):not([data-dice-count="2"]):not([data-dice-count="3"]):not([data-dice-count="4"]):not([data-dice-count="5"]):not([data-dice-count="6"]):not([data-dice-count="7"]):not([data-dice-count="8"]):not([data-dice-count="9"]):not([data-dice-count="10"]):not([data-dice-count="11"]):not([data-dice-count="12"]):not([data-dice-count="13"]):not([data-dice-count="14"]):not([data-dice-count="15"]):not([data-dice-count="16"]):not([data-dice-count="17"]):not([data-dice-count="18"]) .die {
+    width: 40px;
+    height: 40px;
+}
+.dice-area:not([data-dice-count="1"]):not([data-dice-count="2"]):not([data-dice-count="3"]):not([data-dice-count="4"]):not([data-dice-count="5"]):not([data-dice-count="6"]):not([data-dice-count="7"]):not([data-dice-count="8"]):not([data-dice-count="9"]):not([data-dice-count="10"]):not([data-dice-count="11"]):not([data-dice-count="12"]):not([data-dice-count="13"]):not([data-dice-count="14"]):not([data-dice-count="15"]):not([data-dice-count="16"]):not([data-dice-count="17"]):not([data-dice-count="18"]) .die .die-num {
+    font-size: 0.85rem !important;
+}
+.dice-area:not([data-dice-count="1"]):not([data-dice-count="2"]):not([data-dice-count="3"]):not([data-dice-count="4"]):not([data-dice-count="5"]):not([data-dice-count="6"]):not([data-dice-count="7"]):not([data-dice-count="8"]):not([data-dice-count="9"]):not([data-dice-count="10"]):not([data-dice-count="11"]):not([data-dice-count="12"]):not([data-dice-count="13"]):not([data-dice-count="14"]):not([data-dice-count="15"]):not([data-dice-count="16"]):not([data-dice-count="17"]):not([data-dice-count="18"]) .pip {
+    width: 7px;
+    height: 7px;
+}
 
 /* タブレット〜小型PC（2カラムのままで幅が苦しい帯域） */
 @media (max-width: 1100px) {
@@ -3825,4 +3832,258 @@ body {
 /* 多面体の縁の太さを6面体ダイスと同じ細さ（3.6）に揃える */
 .die-poly-body {
     stroke-width: 3.6 !important;
+}
+
+/* 特殊効果ダイス：文字色は黒統一＋6面体は本体背景、多面体はSVGポリゴン内側だけを固有色にする */
+.die .die-num,
+.die.die-is-poly .die-num {
+    color: #11151c !important;
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.85), 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* 多面体ダイスの外側ボックスは必ず透明に保つ（四角い色あふれ防止） */
+.die.die-is-poly {
+    background: transparent !important;
+}
+
+/* 緋のダイス（紅・クリムゾン） */
+.die:not(.die-is-poly).die-special-crimson { background: linear-gradient(160deg, #ff9aa8 0%, #e6495c 100%) !important; }
+.die.die-is-poly.die-special-crimson .die-poly-body { fill: #f26d7d !important; }
+
+/* 金のダイス（黄金・リッチゴールド） */
+.die:not(.die-is-poly).die-special-golden { background: linear-gradient(160deg, #ffe066 0%, #e6a800 100%) !important; }
+.die.die-is-poly.die-special-golden .die-poly-body { fill: #f5c236 !important; }
+
+/* 硝子のダイス（アクアクリスタル） */
+.die:not(.die-is-poly).die-special-glassdie { background: linear-gradient(160deg, #bef5ff 0%, #5cc8e6 100%) !important; }
+.die.die-is-poly.die-special-glassdie .die-poly-body { fill: #8ce0f5 !important; }
+
+/* 鉄のダイス（鋼鉄・スチールグレー） */
+.die:not(.die-is-poly).die-special-iron { background: linear-gradient(160deg, #b8c4d0 0%, #7c8b9c 100%) !important; }
+.die.die-is-poly.die-special-iron .die-poly-body { fill: #96a4b5 !important; }
+
+/* 深淵ダイス（深淵・アビスパープル） */
+.die:not(.die-is-poly).die-special-abyss { background: linear-gradient(160deg, #9d75d4 0%, #6a42a6 100%) !important; }
+.die.die-is-poly.die-special-abyss .die-poly-body { fill: #8258bd !important; }
+
+/* 一攫ダイス（カジノゴールド×アンバー） */
+.die:not(.die-is-poly).die-special-jackpot { background: linear-gradient(160deg, #ffd166 0%, #f77f00 100%) !important; }
+.die.die-is-poly.die-special-jackpot .die-poly-body { fill: #fca311 !important; }
+
+/* 静寂ダイス（月夜・トワイライトインディゴ） */
+.die:not(.die-is-poly).die-special-serene { background: linear-gradient(160deg, #a5b4fc 0%, #6366f1 100%) !important; }
+.die.die-is-poly.die-special-serene .die-poly-body { fill: #818cf8 !important; }
+
+/* 左衛門・右衛門ダイス（守護のコバルトブルー） */
+.die:not(.die-is-poly).die-special-sentinelL,
+.die:not(.die-is-poly).die-special-sentinelR { background: linear-gradient(160deg, #7dd3fc 0%, #0284c7 100%) !important; }
+.die.die-is-poly.die-special-sentinelL .die-poly-body,
+.die.die-is-poly.die-special-sentinelR .die-poly-body { fill: #38bdf8 !important; }
+
+/* 先陣ダイス（戦旗のバーミリオン・朱色） */
+.die:not(.die-is-poly).die-special-vanguard { background: linear-gradient(160deg, #fdba74 0%, #ea580c 100%) !important; }
+.die.die-is-poly.die-special-vanguard .die-poly-body { fill: #fb923c !important; }
+
+/* 殿軍ダイス（最後尾を固めるディープティール・青緑） */
+.die:not(.die-is-poly).die-special-rearguard { background: linear-gradient(160deg, #5eead4 0%, #0d9488 100%) !important; }
+.die.die-is-poly.die-special-rearguard .die-poly-body { fill: #2dd4bf !important; }
+
+/* 振子のダイス（アンティークエメラルド） */
+.die:not(.die-is-poly).die-special-pendulum { background: linear-gradient(160deg, #6ee7b7 0%, #059669 100%) !important; }
+.die.die-is-poly.die-special-pendulum .die-poly-body { fill: #34d399 !important; }
+
+/* =========================================================
+   Balatro風 ショップレイアウト（PC/タブレット1画面収まり ＋ スマホ対応）
+   ========================================================= */
+
+/* .hidden 時は必ず非表示にする */
+#shop-table.hidden,
+.shop-table.hidden {
+    display: none !important;
+}
+
+/* 各棚の見出しタイトル・ヒント文字を非表示にしてスペースを解放 */
+.shop-shelf .shelf-title,
+.shop-shelf .shelf-hint {
+    display: none !important;
+}
+
+/* 使わなくなった中段の空棚（shop-upgrades-list を含む棚）を完全に消去 */
+.shop-shelf:has(#shop-upgrades-list),
+#shop-upgrades-list {
+    display: none !important;
+}
+
+/* PC・タブレット（幅769px以上）：元の1画面高さを維持したまま2段で綺麗に収める */
+@media (min-width: 769px) {
+    #shop-table:not(.hidden),
+    .shop-table:not(.hidden) {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        padding: 8px 12px !important;
+        gap: 8px !important;
+    }
+
+    .shop-shelves {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        gap: 8px !important;
+        overflow: hidden !important;
+    }
+
+    .shop-top-split {
+        display: grid !important;
+        grid-template-columns: 3fr 1.1fr !important;
+        flex: 1.15 1 0% !important;
+        min-height: 0 !important;
+        gap: 8px !important;
+    }
+
+    .shop-shelves > .shop-shelf {
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+    }
+
+    .shop-shelf {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        padding: 8px 10px !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+
+    #shop-relics-list {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr) !important;
+        gap: 8px !important;
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+
+    #shop-packs-list {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 10px !important;
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+
+    .shop-card {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+        padding: 8px 10px !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        gap: 3px !important;
+        position: relative !important;
+        z-index: 2 !important;
+    }
+
+    .shop-card > div:first-child {
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .shop-card-icon { font-size: 1.35rem !important; flex-shrink: 0 !important; }
+    .shop-card-price { font-size: 0.8rem !important; padding: 1px 6px !important; flex-shrink: 0 !important; }
+    .shop-card-type { font-size: 0.64rem !important; flex-shrink: 0 !important; }
+    .shop-card-name { font-size: 0.9rem !important; line-height: 1.18 !important; margin: 1px 0 !important; flex-shrink: 0 !important; }
+
+    .shop-card-desc {
+        font-size: 0.76rem !important;
+        line-height: 1.28 !important;
+        margin: 2px 0 4px !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+    }
+
+    .shop-card .btn {
+        padding: 5px 8px !important;
+        font-size: 0.8rem !important;
+        font-weight: 700 !important;
+        flex-shrink: 0 !important;
+        position: relative !important;
+        z-index: 3 !important;
+    }
+
+    .shop-tarot-singles-grid {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+    }
+
+    .shop-tarot-art-slot {
+        width: auto !important;
+        height: 100% !important;
+        max-height: 165px !important;
+        aspect-ratio: 2 / 3 !important;
+    }
+}
+
+/* スマホ（幅768px以下）：狭い画面でも崩れず快適にスクロール・タップできるレイアウト */
+@media (max-width: 768px) {
+    #shop-table:not(.hidden),
+    .shop-table:not(.hidden) {
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-y: auto !important;
+        max-height: 82vh !important;
+        padding: 8px !important;
+        gap: 8px !important;
+    }
+
+    .shop-top-split {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+
+    #shop-relics-list {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 8px !important;
+    }
+
+    #shop-packs-list {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 8px !important;
+    }
+
+    .shop-tarot-singles-grid {
+        display: flex !important;
+        justify-content: center !important;
+        padding: 4px 0 !important;
+    }
+
+    .shop-tarot-art-slot {
+        width: 110px !important;
+        height: auto !important;
+        aspect-ratio: 2 / 3 !important;
+    }
+
+    .shop-card {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+        padding: 8px !important;
+        gap: 4px !important;
+    }
 }

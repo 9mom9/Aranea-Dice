@@ -19,17 +19,26 @@ function getTargetScore(ante, blindIndex, bossObj, levelId) {
         base = ANTE_TARGETS[ante][blindIndex];
     } else {
         const ante8Base = ANTE_TARGETS[8][blindIndex];
-        const raw = ante8Base * Math.pow(4.2, ante - 8);
-        base = roundToNiceNumber(raw);
+        const extraAntes = ante - 8;
+        // エンドレスモードは進むほど「上昇率そのもの」が加速していく（4.2倍 → 5倍 → 8倍 → 15倍…）
+        let mult = 1;
+        for (let step = 1; step <= extraAntes; step++) {
+            const stepGrowth = 4.2 * Math.pow(1.18, step - 1);
+            mult *= stepGrowth;
+        }
+        const raw = ante8Base * mult;
+        base = raw < 1e15 ? roundToNiceNumber(raw) : raw;
     }
 
     const levelDef = GAME_LEVELS.find(l => l.id === levelId) || GAME_LEVELS[0];
     if (levelDef && levelDef.targetMult && levelDef.targetMult !== 1) {
-        base = roundToNiceNumber(base * levelDef.targetMult);
+        const scaled = base * levelDef.targetMult;
+        base = scaled < 1e15 ? roundToNiceNumber(scaled) : scaled;
     }
 
     if (blindIndex === 2 && bossObj && bossObj.targetMult) {
-        base = roundToNiceNumber(base * bossObj.targetMult);
+        const bossScaled = base * bossObj.targetMult;
+        base = bossScaled < 1e15 ? roundToNiceNumber(bossScaled) : bossScaled;
     }
     return base;
 }
@@ -49,6 +58,7 @@ function roundToNiceNumber(num) {
  */
 function formatNumber(num) {
     if (num === null || num === undefined || isNaN(num)) return '0';
+    if (!isFinite(num)) return '∞ (1e308+)';
     if (Math.abs(num) >= 1e9) {
         return num.toExponential(2).replace('+', '');
     }
@@ -465,7 +475,7 @@ function calculateScore(evalResult, diceList, state) {
         baseMult = Math.ceil(baseMult / 2);
     }
 
-    // 2. 有効ダイスの出目合計 & 面強化効果
+    // 2. 有効ダイスの出目合計 & 面強化効果（リトリガー対応）
     let diceSum = 0;
     let enhScoreAdd = 0;
     let enhMultAdd = 0;
@@ -475,114 +485,166 @@ function calculateScore(evalResult, diceList, state) {
     let maxFaceCount = 0;
     let oddCount = 0;
     let evenCount = 0;
-    let lowCount = 0; // 1 or 2
+    let lowCount = 0;
 
     const dieTriggers = [];
     const contributingSet = new Set(contributingIndices);
     const diceTotalCount = diceList.length;
 
+    const dieStatus = diceList.map((d, i) => {
+        const isContrib = contributingSet.has(i);
+        const debuffed = isContrib ? isDieDebuffed(d, bossObj, i, diceList) : false;
+        const val = d.faces[d.currentFaceIndex];
+        const isMax = isContrib && !debuffed && val === d.faces.length;
+        return { isContrib, debuffed, val, isMax };
+    });
+
     for (const idx of contributingIndices) {
         const die = diceList[idx];
-        const val = die.faces[die.currentFaceIndex];
-        const enh = die.enhancements[die.currentFaceIndex];
-        const debuffed = isDieDebuffed(die, bossObj, idx, diceList);
+        const status = dieStatus[idx];
 
-        if (debuffed) {
+        if (status.debuffed) {
             dieTriggers.push({ idx, chips: 0, multAdd: 0, multMul: 1, nea: 0, debuffed: true });
             continue;
         }
 
-        // 出目は上限なしでそのまま加算（100面ダイスの100は100として加算される）
-        diceSum += val;
-        if (val === 6) sixCount++;
-        if (val === die.faces.length) maxFaceCount++;
-        if (val % 2 !== 0) oddCount++;
-        else evenCount++;
-        if (val <= 2) lowCount++;
-
-        let dChips = val;
-        let dMultAdd = 0;
-        let dMultMul = 1;
-        let dNea = 0;
-
-        if (enh === 'bonus') {
-            enhScoreAdd += 15;
-            dChips += 15;
-        } else if (enh === 'mult') {
-            enhMultAdd += 4;
-            dMultAdd = 4;
-        } else if (enh === 'gold') {
-            neaEarned += 2;
-            dNea = 2;
-        } else if (enh === 'glass') {
-            enhMultMul *= 1.5;
-            dMultMul = 1.5;
-        }
-
-        // 位置情報（特殊ダイス・刻印の位置依存効果用）
+        const val = status.val;
+        const enh = die.enhancements[die.currentFaceIndex];
         const pos = getDieNeighborIndices(diceList, idx);
-        const leftContributing = pos.leftIndex >= 0 && contributingSet.has(pos.leftIndex);
-        const rightContributing = pos.rightIndex >= 0 && contributingSet.has(pos.rightIndex);
+        const leftContributing = pos.leftIndex >= 0 && dieStatus[pos.leftIndex].isContrib && !dieStatus[pos.leftIndex].debuffed;
+        const rightContributing = pos.rightIndex >= 0 && dieStatus[pos.rightIndex].isContrib && !dieStatus[pos.rightIndex].debuffed;
+        const leftIsMax = pos.leftIndex >= 0 && dieStatus[pos.leftIndex].isMax;
+        const rightIsMax = pos.rightIndex >= 0 && dieStatus[pos.rightIndex].isMax;
 
-        // 特殊効果ダイス（有効ダイスのときのみ1回発動）
-        if (die.specialDie === 'sentinelL') {
-            if (leftContributing) { enhMultAdd += 2; dMultAdd += 2; }
-        } else if (die.specialDie === 'sentinelR') {
-            if (rightContributing) { enhMultAdd += 2; dMultAdd += 2; }
-        } else if (die.specialDie === 'vanguard') {
-            if (pos.isLeftEdge) { enhMultAdd += 3; dMultAdd += 3; }
-        } else if (die.specialDie === 'rearguard') {
-            if (pos.isRightEdge) { enhMultAdd += 3; dMultAdd += 3; }
-        } else if (die.specialDie === 'crimson') {
-            enhMultAdd += 3;
-            dMultAdd += 3;
-        } else if (die.specialDie === 'golden') {
-            neaEarned += 1;
-            dNea += 1;
-        } else if (die.specialDie === 'glassdie') {
-            enhMultMul *= 1.35;
-            dMultMul *= 1.35;
-        } else if (die.specialDie === 'abyss' && val >= 10) {
-            enhMultAdd += 5;
-            dMultAdd += 5;
-        } else if (die.specialDie === 'jackpot' && val === 100) {
-            enhScoreAdd += 60;
-            enhMultAdd += 6;
-            dChips += 60;
-            dMultAdd += 6;
+        // 再発動回数（①特殊ダイス → ②刻印 → ③レリック合算 の3層構造）
+        let triggerCount = 1;
+
+        // ① 特殊ダイス効果
+        if (die.specialDie === 'pendulum') {
+            triggerCount *= 2;
         }
-        // iron はデバフ無効（isDieDebuffed参照）。serene はリロール時に処理。
 
-        // ダイス刻印パッシブ（1ダイス1つまで。特殊ダイスの効果とは別枠で重複可）
-        if (die.passiveDie === 'neighborBoost') {
-            let neighborBonus = 0;
-            if (leftContributing) neighborBonus += 1;
-            if (rightContributing) neighborBonus += 1;
-            if (neighborBonus > 0) { enhMultAdd += neighborBonus; dMultAdd += neighborBonus; }
-        } else if (die.passiveDie === 'gapBonus') {
-            if (!leftContributing && !rightContributing && diceTotalCount > 1) { enhMultAdd += 2; dMultAdd += 2; }
-        } else if (die.passiveDie === 'ember') {
-            enhMultAdd += 2;
-            dMultAdd += 2;
-        } else if (die.passiveDie === 'gilded') {
-            neaEarned += 1;
-            dNea += 1;
-        } else if (die.passiveDie === 'prism') {
-            enhMultMul *= 1.3;
-            dMultMul *= 1.3;
-        } else if (die.passiveDie === 'grave' && val === die.faces.length) {
-            enhMultAdd += 4;
-            dMultAdd += 4;
-        } else if (die.passiveDie === 'greedy' && val >= 10) {
-            neaEarned += 1;
-            dNea += 1;
-        } else if (die.passiveDie === 'echo') {
-            enhScoreAdd += 10;
-            dChips += 10;
+        // ② 刻印効果（①の結果に対して乗算）
+        if (die.passiveDie === 'resonance' && (leftIsMax || rightIsMax)) {
+            triggerCount *= 2;
         }
-        // bulwark はデバフ無効（isDieDebuffed参照）。
 
-        dieTriggers.push({ idx, chips: dChips, multAdd: dMultAdd, multMul: dMultMul, nea: dNea, debuffed: false });
+        // ③ レリック効果（レリック同士は干渉せず、②までの回数を「1セット」として加算）
+        let relicExtraSets = 0;
+        for (const r of (state.relics || [])) {
+            const effId = r.isSilver && r.baseRelicId ? r.baseRelicId : r.id;
+            const sBonus = r.isSilver && r.silverBonus ? r.silverBonus : null;
+
+            if (effId === 'eternal_pocket_watch' && (pos.isLeftEdge || pos.isRightEdge)) {
+                relicExtraSets += Math.max(0, Math.floor(val) - 1);
+                if (sBonus && sBonus.extraEdgeRetrigger) {
+                    relicExtraSets += sBonus.extraEdgeRetrigger;
+                }
+            }
+            if (effId === 'aranea_resonance') {
+                relicExtraSets += 1;
+                if (sBonus && sBonus.extraAllRetrigger) {
+                    relicExtraSets += sBonus.extraAllRetrigger;
+                }
+            }
+        }
+        // ②までの回数 × (基本1セット + レリック追加セット数)
+        triggerCount = triggerCount * (1 + relicExtraSets);
+
+        // フリーズ防止の上限キャップ（最大500連続発動）
+        triggerCount = Math.min(triggerCount, 500);
+
+        for (let t = 0; t < triggerCount; t++) {
+            diceSum += val;
+            if (val === 6) sixCount++;
+            if (val === die.faces.length) maxFaceCount++;
+            if (val % 2 !== 0) oddCount++;
+            else evenCount++;
+            if (val <= 2) lowCount++;
+
+            let dChips = val;
+            let dMultAdd = 0;
+            let dMultMul = 1;
+            let dNea = 0;
+
+            if (enh === 'bonus') {
+                enhScoreAdd += 15;
+                dChips += 15;
+            } else if (enh === 'mult') {
+                enhMultAdd += 4;
+                dMultAdd = 4;
+            } else if (enh === 'gold') {
+                neaEarned += 2;
+                dNea = 2;
+            } else if (enh === 'glass') {
+                enhMultMul *= 1.5;
+                dMultMul = 1.5;
+            }
+
+            if (die.specialDie === 'sentinelL') {
+                if (leftContributing) { enhMultAdd += 2; dMultAdd += 2; }
+            } else if (die.specialDie === 'sentinelR') {
+                if (rightContributing) { enhMultAdd += 2; dMultAdd += 2; }
+            } else if (die.specialDie === 'vanguard') {
+                if (pos.isLeftEdge) { enhMultAdd += 3; dMultAdd += 3; }
+            } else if (die.specialDie === 'rearguard') {
+                if (pos.isRightEdge) { enhMultAdd += 3; dMultAdd += 3; }
+            } else if (die.specialDie === 'crimson') {
+                enhMultAdd += 3;
+                dMultAdd += 3;
+            } else if (die.specialDie === 'golden') {
+                neaEarned += 1;
+                dNea += 1;
+            } else if (die.specialDie === 'glassdie') {
+                enhMultMul *= 1.35;
+                dMultMul *= 1.35;
+            } else if (die.specialDie === 'abyss' && val >= 10) {
+                enhMultAdd += 5;
+                dMultAdd += 5;
+            } else if (die.specialDie === 'jackpot' && val === 100) {
+                enhScoreAdd += 60;
+                enhMultAdd += 6;
+                dChips += 60;
+                dMultAdd += 6;
+            }
+
+            if (die.passiveDie === 'neighborBoost') {
+                let neighborBonus = 0;
+                if (leftContributing) neighborBonus += 1;
+                if (rightContributing) neighborBonus += 1;
+                if (neighborBonus > 0) { enhMultAdd += neighborBonus; dMultAdd += neighborBonus; }
+            } else if (die.passiveDie === 'gapBonus') {
+                if (!leftContributing && !rightContributing && diceTotalCount > 1) { enhMultAdd += 2; dMultAdd += 2; }
+            } else if (die.passiveDie === 'ember') {
+                enhMultAdd += 2;
+                dMultAdd += 2;
+            } else if (die.passiveDie === 'gilded') {
+                neaEarned += 1;
+                dNea += 1;
+            } else if (die.passiveDie === 'prism') {
+                enhMultMul *= 1.3;
+                dMultMul *= 1.3;
+            } else if (die.passiveDie === 'grave' && val === die.faces.length) {
+                enhMultAdd += 4;
+                dMultAdd += 4;
+            } else if (die.passiveDie === 'greedy' && val >= 10) {
+                neaEarned += 1;
+                dNea += 1;
+            } else if (die.passiveDie === 'echo') {
+                enhScoreAdd += 10;
+                dChips += 10;
+            }
+
+            dieTriggers.push({
+                idx,
+                retriggerIndex: t,
+                chips: dChips,
+                multAdd: dMultAdd,
+                multMul: dMultMul < 1e9 ? Number(dMultMul.toFixed(2)) : dMultMul,
+                nea: dNea,
+                debuffed: false
+            });
+        }
     }
 
     // 3. レリックによる特殊効果加算・乗算
@@ -602,121 +664,43 @@ function calculateScore(evalResult, diceList, state) {
         let mulM = 1;
         let addNea = 0;
 
-        // 裏レリックは元のレリックIDで通常効果を計算し、裏ボーナスを別で加える
         const effectiveRelicId = relic.isSilver && relic.baseRelicId ? relic.baseRelicId : relic.id;
         const silverBonus = relic.isSilver && relic.silverBonus ? relic.silverBonus : null;
 
         switch (effectiveRelicId) {
-            case 'loaded_lead':
-                addS = contributingIndices.length * 10;
-                break;
-            case 'golden_pip':
-                addS = maxFaceCount * 25;
-                break;
-            case 'low_roller':
-                addS = lowCount * 20;
-                break;
-            case 'hoarder_stone':
-                addS = state.nea * 5;
-                break;
-            case 'many_enthusiast':
-                if (isManyHand) addS = 150;
-                break;
-            case 'roll_memory':
-                addS = relic.state?.bonusScore || 0;
-                break;
-            case 'jester_die':
-                addM = 4;
-                break;
-            case 'pair_lover':
-                if (isPairFamily) addM = 8;
-                break;
-            case 'straight_arrow':
-                if (isStraightFamily) addM = 16;
-                break;
-            case 'odd_spirit':
-                addM = oddCount * 3;
-                break;
-            case 'even_spirit':
-                addM = evenCount * 3;
-                break;
-            case 'high_gambler':
-                if (state.rerollsRemaining === 0) addM = 22;
-                break;
-            case 'growing_greed':
-                addM = relic.state?.bonusMult || 0;
-                break;
-            case 'supernova_die': {
-                const count = (state.handPlayCounts[handDef.id] || 0) + 1;
-                addM = count * 2;
-                break;
-            }
-            case 'obsidian_cube':
-                mulM = 1.75;
-                break;
-            case 'final_act':
-                if (state.handsRemaining === 1) mulM = 3.0;
-                break;
-            case 'crimson_crown':
-                if (isThreePlusFamily) mulM = 2.5;
-                break;
-            case 'twinned_mirror':
-                if (contributingIndices.length >= 5) mulM = 2.2;
-                break;
-            case 'lucky_prism':
-                mulM = Number(Math.pow(1.35, state.relics.length).toFixed(4));
-                break;
-            case 'chaos_catalyst':
-                mulM = relic.state?.mulBonus || 1.0;
-                break;
-            case 'golden_ratio': {
-                const steps = Math.floor(state.nea / 10);
-                mulM = 1 + steps * 0.5;
-                break;
-            }
-            case 'aranea_fang':
-                mulM = Number(Math.pow(1.28, contributingIndices.length).toFixed(4));
-                break;
-            case 'left_crest': {
-                const p = getRelicPositionInfo(rIdx, state.relics.length);
-                mulM = Number(Math.pow(1.12, p.leftCount).toFixed(4));
-                break;
-            }
-            case 'right_crest': {
-                const p = getRelicPositionInfo(rIdx, state.relics.length);
-                mulM = Number(Math.pow(1.12, p.rightCount).toFixed(4));
-                break;
-            }
-            case 'center_throne': {
-                const p = getRelicPositionInfo(rIdx, state.relics.length);
-                if (p.isInMiddle) mulM = 1.6;
-                break;
-            }
-            case 'edge_warden': {
-                const p = getRelicPositionInfo(rIdx, state.relics.length);
-                if (p.isEdge) mulM = 1.6;
-                break;
-            }
-            case 'pair_bond': {
-                const pairs = Math.max(0, state.relics.length - 1);
-                addS = pairs * 20;
-                break;
-            }
-            case 'greed_engine': {
-                const steps = Math.floor(diceSum / 10);
-                addM = steps * 4;
-                break;
-            }
-            case 'time_engine': {
-                mulM = 1.9;
-                if ((state.rerollsRemaining || 0) > 0) mulM *= 1.15;
-                break;
-            }
-            case 'midas_engine': {
+            case 'loaded_lead': addS = contributingIndices.length * 10; break;
+            case 'golden_pip': addS = maxFaceCount * 25; break;
+            case 'low_roller': addS = lowCount * 20; break;
+            case 'hoarder_stone': addS = state.nea * 5; break;
+            case 'many_enthusiast': if (isManyHand) addS = 150; break;
+            case 'roll_memory': addS = relic.state?.bonusScore || 0; break;
+            case 'jester_die': addM = 4; break;
+            case 'pair_lover': if (isPairFamily) addM = 8; break;
+            case 'straight_arrow': if (isStraightFamily) addM = 16; break;
+            case 'odd_spirit': addM = oddCount * 3; break;
+            case 'even_spirit': addM = evenCount * 3; break;
+            case 'high_gambler': if (state.rerollsRemaining === 0) addM = 22; break;
+            case 'growing_greed': addM = relic.state?.bonusMult || 0; break;
+            case 'supernova_die': addM = ((state.handPlayCounts[handDef.id] || 0) + 1) * 2; break;
+            case 'obsidian_cube': mulM = 1.75; break;
+            case 'final_act': if (state.handsRemaining === 1) mulM = 3.0; break;
+            case 'crimson_crown': if (isThreePlusFamily) mulM = 2.5; break;
+            case 'twinned_mirror': if (contributingIndices.length >= 5) mulM = 2.2; break;
+            case 'lucky_prism': mulM = Math.pow(1.35, state.relics.length); break;
+            case 'chaos_catalyst': mulM = relic.state?.mulBonus || 1.0; break;
+            case 'golden_ratio': mulM = 1 + Math.floor(state.nea / 10) * 0.5; break;
+            case 'aranea_fang': mulM = Math.pow(1.28, contributingIndices.length); break;
+            case 'left_crest': mulM = Math.pow(1.12, getRelicPositionInfo(rIdx, state.relics.length).leftCount); break;
+            case 'right_crest': mulM = Math.pow(1.12, getRelicPositionInfo(rIdx, state.relics.length).rightCount); break;
+            case 'center_throne': if (getRelicPositionInfo(rIdx, state.relics.length).isInMiddle) mulM = 1.6; break;
+            case 'edge_warden': if (getRelicPositionInfo(rIdx, state.relics.length).isEdge) mulM = 1.6; break;
+            case 'pair_bond': addS = Math.max(0, state.relics.length - 1) * 20; break;
+            case 'greed_engine': addM = Math.floor(diceSum / 10) * 4; break;
+            case 'time_engine': mulM = (state.rerollsRemaining || 0) > 0 ? 1.9 * 1.15 : 1.9; break;
+            case 'midas_engine':
                 addNea = contributingIndices.length * 1;
                 mulM = 1 + Math.floor(state.nea / 10) * 0.15;
                 break;
-            }
             case 'mirror_engine': {
                 let mirrorCount = 0;
                 for (const ci of contributingIndices) {
@@ -725,18 +709,13 @@ function calculateScore(evalResult, diceList, state) {
                     const right = ci < diceList.length - 1 ? diceList[ci + 1] : null;
                     if (!left || !right) continue;
                     const cv = center.faces[center.currentFaceIndex];
-                    const lv = left.faces[left.currentFaceIndex];
-                    const rv = right.faces[right.currentFaceIndex];
-                    if (cv === lv && cv === rv) mirrorCount++;
+                    if (cv === left.faces[left.currentFaceIndex] && cv === right.faces[right.currentFaceIndex]) mirrorCount++;
                 }
                 addM = mirrorCount * 6;
                 break;
             }
-            case 'midas_cup':
-                addNea = maxFaceCount * 1;
-                break;
-            default:
-                break;
+            case 'midas_cup': addNea = maxFaceCount * 1; break;
+            default: break;
         }
 
         if (silverBonus) {
@@ -745,41 +724,30 @@ function calculateScore(evalResult, diceList, state) {
             if (silverBonus.addScorePerLow) addS += lowCount * silverBonus.addScorePerLow;
             if (silverBonus.addScorePerNea) addS += state.nea * silverBonus.addScorePerNea;
             if (silverBonus.addScorePerPair) addS += Math.max(0, state.relics.length - 1) * silverBonus.addScorePerPair;
-            if (silverBonus.addScore) {
-                const manyForSilver = ['many_of_a_kind', 'many_many_of_a_kind', 'many_three_of_a_kind', 'many_four_of_a_kind', 'many_five_of_a_kind', 'long_straight', 'many_pair', 'grand_straight'].includes(handDef.id);
-                if (manyForSilver) addS += silverBonus.addScore;
-            }
+            if (silverBonus.addScore && isManyHand) addS += silverBonus.addScore;
             if (silverBonus.addMult) addM += silverBonus.addMult;
             if (silverBonus.addMultPerOdd) addM += oddCount * silverBonus.addMultPerOdd;
             if (silverBonus.addMultPerEven) addM += evenCount * silverBonus.addMultPerEven;
-            if (silverBonus.addMultPerPlay) {
-                const cnt = (state.handPlayCounts[handDef.id] || 0) + 1;
-                addM += cnt * silverBonus.addMultPerPlay;
-            }
-            if (silverBonus.addMultPer10) addM += Math.floor(diceSum / 10) * silverBonus.addMultPer10 || 0;
-            if (silverBonus.addMultPerMirror) {
+            if (silverBonus.addMultPerPlay) addM += ((state.handPlayCounts[handDef.id] || 0) + 1) * silverBonus.addMultPerPlay;
+            if (silverBonus.addMultPer10) addM += Math.floor(diceSum / 10) * silverBonus.addMultPer10;
+            if (silverBonus.addMultPerMirror || silverBonus.mulPerMirror) {
                 let mc = 0;
                 for (const ci of contributingIndices) {
                     const center = diceList[ci];
                     const left = ci > 0 ? diceList[ci - 1] : null;
                     const right = ci < diceList.length - 1 ? diceList[ci + 1] : null;
                     if (!left || !right) continue;
-                    if (center.faces[center.currentFaceIndex] === left.faces[left.currentFaceIndex]
-                        && center.faces[center.currentFaceIndex] === right.faces[right.currentFaceIndex]) mc++;
+                    const cv = center.faces[center.currentFaceIndex];
+                    if (cv === left.faces[left.currentFaceIndex] && cv === right.faces[right.currentFaceIndex]) mc++;
                 }
-                addM += mc * silverBonus.addMultPerMirror;
+                if (silverBonus.addMultPerMirror) addM += mc * silverBonus.addMultPerMirror;
+                if (silverBonus.mulPerMirror && mc > 0) mulM *= Math.pow(silverBonus.mulPerMirror, mc);
             }
             if (silverBonus.mulMult) mulM *= silverBonus.mulMult;
-            if (silverBonus.mulPerDie) mulM *= Number(Math.pow(silverBonus.mulPerDie, contributingIndices.length).toFixed(4));
-            if (silverBonus.mulPerRelic) mulM *= Number(Math.pow(silverBonus.mulPerRelic, state.relics.length).toFixed(4));
-            if (silverBonus.mulPerLeft) {
-                const p2 = getRelicPositionInfo(rIdx, state.relics.length);
-                mulM *= Number(Math.pow(silverBonus.mulPerLeft, p2.leftCount).toFixed(4));
-            }
-            if (silverBonus.mulPerRight) {
-                const p2 = getRelicPositionInfo(rIdx, state.relics.length);
-                mulM *= Number(Math.pow(silverBonus.mulPerRight, p2.rightCount).toFixed(4));
-            }
+            if (silverBonus.mulPerDie) mulM *= Math.pow(silverBonus.mulPerDie, contributingIndices.length);
+            if (silverBonus.mulPerRelic) mulM *= Math.pow(silverBonus.mulPerRelic, state.relics.length);
+            if (silverBonus.mulPerLeft) mulM *= Math.pow(silverBonus.mulPerLeft, getRelicPositionInfo(rIdx, state.relics.length).leftCount);
+            if (silverBonus.mulPerRight) mulM *= Math.pow(silverBonus.mulPerRight, getRelicPositionInfo(rIdx, state.relics.length).rightCount);
             if (silverBonus.mulPer10Nea) mulM *= (1 + Math.floor(state.nea / 10) * silverBonus.mulPer10Nea);
             if (silverBonus.neaPerMax) addNea += maxFaceCount * silverBonus.neaPerMax;
             if (silverBonus.neaPerDie) addNea += contributingIndices.length * silverBonus.neaPerDie;
@@ -806,35 +774,25 @@ function calculateScore(evalResult, diceList, state) {
 
     let totalChips = baseScore + sizeBonus + diceSum + enhScoreAdd + relicScoreAdd;
     const totalMultRaw = (baseMult + enhMultAdd + relicMultAdd + tarotMultBonusThisHand) * enhMultMul * relicMultMul * bossMultFactor;
-    let totalMult = Math.max(1, Number(totalMultRaw.toFixed(2)));
+    let totalMult = Math.max(1, totalMultRaw < 1e9 ? Number(totalMultRaw.toFixed(2)) : totalMultRaw);
 
     // ⚖️ アラネアの天秤（通常＆裏レリック対応）：スコアと倍率を平均化
     const araneaScale = (state.relics || []).find(r => (r.isSilver && r.baseRelicId ? r.baseRelicId : r.id) === 'aranea_cute');
     if (araneaScale) {
         const avg = (totalChips + totalMult) / 2;
-        const boost = araneaScale.isSilver ? 1.25 : 1; // 裏（アラネアの天秤）なら平均後にさらに1.25倍！
-        totalChips = Number((avg * boost).toFixed(2));
-        totalMult = Number((avg * boost).toFixed(2));
+        const boost = araneaScale.isSilver ? 1.25 : 1;
+        const scaled = avg * boost;
+        totalChips = scaled < 1e9 ? Number(scaled.toFixed(2)) : scaled;
+        totalMult = scaled < 1e9 ? Number(scaled.toFixed(2)) : scaled;
     }
 
-    const finalScore = Math.max(0, Math.round(totalChips * totalMult));
+    const rawFinal = totalChips * totalMult;
+    const finalScore = Math.max(0, rawFinal < 1e15 ? Math.round(rawFinal) : rawFinal);
 
     return {
-        handDef,
-        handLevel,
-        baseScore,
-        baseMult,
-        sizeBonus,
-        diceSum,
-        enhScoreAdd,
-        relicScoreAdd,
-        totalChips,
-        totalMult,
-        finalScore,
-        neaEarned,
-        repeatPenalty,
-        dieTriggers,
-        relicTriggers
+        handDef, handLevel, baseScore, baseMult, sizeBonus, diceSum,
+        enhScoreAdd, relicScoreAdd, totalChips, totalMult, finalScore,
+        neaEarned, repeatPenalty, dieTriggers, relicTriggers
     };
 }
 

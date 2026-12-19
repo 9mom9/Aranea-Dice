@@ -5,7 +5,7 @@
 const GAME_CONFIG = {
     INITIAL_DICE_COUNT: 5,
     MIN_DICE_COUNT: 1,
-    MAX_DICE_COUNT: 180,
+    MAX_DICE_COUNT: 30,
     HANDS_PER_BLIND: 3,
     REROLLS_PER_BLIND: 5,
     MAX_RELIC_SLOTS: 7,
@@ -734,6 +734,10 @@ const SPECIAL_DICE = {
     rearguard: {
         id: 'rearguard', name: '殿軍ダイス', sides: 8, icon: '🏴', cost: 6, short: '右端で+3×',
         desc: '特殊: 右端にあるとき倍率 +3'
+    },
+    pendulum: {
+        id: 'pendulum', name: '振子のダイス', sides: 8, icon: '⏳', cost: 11, short: '効果再発動',
+        desc: '特殊: 有効ダイスのとき、このダイスのスコア・強化・刻印をもう1回再発動する'
     }
 };
 
@@ -784,6 +788,10 @@ const DIE_PASSIVES = {
     gapBonus: {
         id: 'gapBonus', name: '間隙の刻印', icon: '⚡', cost: 6, short: '孤立で+2×',
         desc: 'パッシブ: 両隣がどちらも有効でないとき倍率 +2'
+    },
+    resonance: {
+        id: 'resonance', name: '共鳴の刻印', icon: '💫', cost: 9, short: '隣が最大面で再発動',
+        desc: 'パッシブ: 左右どちらかの隣が最大面の有効ダイスなら、このダイスをもう1回再発動する'
     }
 };
 
@@ -1125,6 +1133,24 @@ const RELICS = [
         cost: 13,
         desc: '【伝説】有効ダイスが両隣とそろっているダイス1個につき倍率 +6',
         effectType: 'add_mult'
+    },
+    {
+        id: 'eternal_pocket_watch',
+        name: '永遠の懐中時計',
+        icon: '🕰️',
+        rarity: 'legendary',
+        cost: 15,
+        desc: '【伝説】左右の端のダイスが有効なとき、そのダイスを出目と同じ回数（出目-1回追加）発動させる',
+        effectType: 'utility'
+    },
+    {
+        id: 'aranea_resonance',
+        name: 'アラネアの共鳴',
+        icon: '🕸️',
+        rarity: 'legendary',
+        cost: 16,
+        desc: '【伝説】すべての有効ダイスの発動回数を +1回 する',
+        effectType: 'utility'
     }
 ];
 
@@ -1253,21 +1279,21 @@ const RELIC_PACK_CONFIG = {
 // - 裏タロット: 通常タロットの効果範囲・数値を大きくしたもの
 // - 裏秘伝書: 1役を通常秘伝書（+1レベル）の数倍大きく強化
 const SILVER_PACK_CONFIG = {
-    cost: 14,
-    sellBackNea: 6,
-    choices: 3
+    cost: 30,
+    sellBackNea: 12,
+    choices: 3,
+    minAnte: 3,
+    spawnChance: 0.10
 };
 
-// ダイスパック設定
-// 3個の候補から1個選んで追加できる。選ばずNea化も可能（購入価格より低く戻る）。
 const DICE_PACK_CONFIG = {
     cost: 9,
     sellBackNea: 4,
     choices: 3,
     passiveChance: 0.55,
     normalWeights: { d4: 18, d6: 24, d8: 20, d10: 14, d12: 12, d20: 9, d100: 3 },
-    specialWeights: { crimson: 14, golden: 12, glassdie: 12, iron: 18, abyss: 12, jackpot: 6, serene: 10, sentinelL: 8, sentinelR: 8, vanguard: 10, rearguard: 10 },
-    passiveWeights: { ember: 16, gilded: 14, prism: 14, bulwark: 16, grave: 14, greedy: 12, echo: 12, neighborBoost: 12, flankGuard: 16, echoStep: 14, gapBonus: 14 }
+    specialWeights: { crimson: 13, golden: 11, glassdie: 11, iron: 16, abyss: 11, jackpot: 5, serene: 10, sentinelL: 8, sentinelR: 8, vanguard: 9, rearguard: 9, pendulum: 8 },
+    passiveWeights: { ember: 15, gilded: 13, prism: 13, bulwark: 15, grave: 13, greedy: 11, echo: 11, neighborBoost: 11, flankGuard: 14, echoStep: 12, gapBonus: 12, resonance: 10 }
 };
 
 // ショップで登場するダイス改造・役強化商品
@@ -1313,7 +1339,7 @@ const SHOP_UPGRADE_TEMPLATES = [
         name: 'シルバーパック',
         icon: '🌚',
         typeLabel: 'SILVER PACK',
-        cost: 14,
+        cost: 30,
         desc: 'レリック・タロット・秘伝書の超上位互換3候補から1つを選ぶ。選ばずにNea化もできる',
         actionType: 'silver_pack'
     },
@@ -1697,6 +1723,16 @@ const SHOP_UPGRADE_TEMPLATES = [
         addKind: 'rearguard'
     },
     {
+        id: 'add_pendulum',
+        name: '振子のダイス追加',
+        icon: '⏳',
+        typeLabel: 'SPECIAL DIE',
+        cost: 11,
+        desc: '手持ちに振子のダイス（8面）を1個追加。有効ダイスのとき効果をもう1回再発動',
+        actionType: 'add_poly_die',
+        addKind: 'pendulum'
+    },
+    {
         id: 'passive_ember',
         name: '余熱の刻印',
         icon: '🔥',
@@ -1805,5 +1841,15 @@ const SHOP_UPGRADE_TEMPLATES = [
         desc: '任意のダイス1個に刻印。両隣がどちらも有効でないとき倍率 +2',
         actionType: 'add_passive',
         passiveKind: 'gapBonus'
+    },
+    {
+        id: 'passive_resonance',
+        name: '共鳴の刻印',
+        icon: '💫',
+        typeLabel: 'DIE PASSIVE',
+        cost: 9,
+        desc: '任意のダイス1個に刻印。隣が最大面の有効ダイスならもう1回再発動',
+        actionType: 'add_passive',
+        passiveKind: 'resonance'
     }
 ];
