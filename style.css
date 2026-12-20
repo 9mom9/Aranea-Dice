@@ -4087,3 +4087,41 @@ body {
         gap: 4px !important;
     }
 }
+
+/* =========================================================
+   タロット説明枠（ツールチップ）の見切れ・枠隠れ防止
+   ========================================================= */
+
+/* 1. 親コンテナの overflow: hidden で説明枠が切り取られるのを防ぐ */
+.tarots-bar,
+.shop-top-split,
+.shop-shelf:has(#shop-tarot-singles-list),
+.shop-tarot-singles-grid,
+.shop-tarot-art-slot {
+    overflow: visible !important;
+}
+
+/* 2. 選択・ホバー中のカード自体を他の枠より手前に出す */
+.shop-tarot-art-slot:hover,
+.shop-tarot-art-slot.is-selected,
+.owned-tarot-slot:hover,
+.owned-tarot-slot.is-selected {
+    z-index: 500 !important;
+}
+
+/* 3. 黒い説明枠を最前面（z-index: 9999）に表示し、画面端でもはみ出さない幅にする */
+.tarot-hover-tip {
+    z-index: 9999 !important;
+    width: max-content !important;
+    max-width: 240px !important;
+    white-space: normal !important;
+    pointer-events: none !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 240, 255, 0.35) !important;
+}
+
+/* ショップ右上のタロット説明枠は左寄り（右端揃え）にして画面右端の見切れを防ぐ */
+#shop-tarot-singles-list .tarot-hover-tip {
+    left: auto !important;
+    right: 0 !important;
+    transform: none !important;
+}

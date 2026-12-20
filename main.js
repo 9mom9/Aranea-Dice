@@ -3433,6 +3433,14 @@ function renderTarotsBar() {
                 if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
             } else {
                 openTarotTargetModal(i);
+            if (!isSelected) {
+                card.classList.add('is-selected');
+                if (typeof sfx !== 'undefined' && sfx.playClick) sfx.playClick();
+            } else {
+                card.classList.remove('is-selected');
+                openTarotTargetModal(i);
+            }
+
             }
         });
 
@@ -4801,4 +4809,175 @@ function handleSkipBlindFromShop() {
             updateColButtons();
         }
     }, 500);
+})();
+
+// タロット等の選択ツールチップ（黒い説明枠）が画面に残り続けるのを防止
+(function setupTooltipAutoClose() {
+    if (window.__tooltipAutoCloseLoaded) return;
+    window.__tooltipAutoCloseLoaded = true;
+
+    const clearAllSelected = () => {
+        document.querySelectorAll('.is-selected').forEach(el => {
+            el.classList.remove('is-selected');
+        });
+    };
+
+    // 選択中のカード以外の場所をクリック・タップしたら説明枠を閉じる
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.is-selected')) {
+            clearAllSelected();
+        }
+    });
+
+    // ロール・確定・次へ進む等の主要ボタンを押した時も確実に閉じる
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (btn && !btn.closest('.is-selected')) {
+            clearAllSelected();
+        }
+    }, true);
+})();
+
+// =========================================================
+// タロット等の説明枠を画面最前面（body直下）で表示して見切れを完全防止
+// =========================================================
+(function setupGlobalFloatingTooltip() {
+    if (window.__globalFloatingTooltipLoaded) return;
+    window.__globalFloatingTooltipLoaded = true;
+
+    const floatTip = document.createElement('div');
+    floatTip.id = 'global-floating-tarot-tip';
+    floatTip.style.cssText = 'position:fixed;z-index:99999;display:none;pointer-events:auto;background:rgba(10,15,28,0.97);border:1.5px solid #38bdf8;border-radius:10px;padding:10px 12px;color:#f8fafc;max-width:250px;min-width:180px;box-shadow:0 10px 28px rgba(0,0,0,0.88),0 0 14px rgba(56,189,248,0.35);font-size:12px;line-height:1.45;';
+    document.body.appendChild(floatTip);
+
+    const hideInlineStyle = document.createElement('style');
+    hideInlineStyle.textContent = '.tarot-hover-tip { display: none !important; }';
+    document.head.appendChild(hideInlineStyle);
+
+    const TARGET_SELECTOR = '.shop-tarot-art-slot, .owned-tarot-art-slot, .pack-tarot-art-slot';
+    let activeHost = null;
+    let hideTimer = null;
+
+    function positionTooltip(hostEl) {
+        if (!hostEl) return;
+        const rect = hostEl.getBoundingClientRect();
+        floatTip.style.display = 'block';
+        const tipRect = floatTip.getBoundingClientRect();
+        const pad = 10;
+
+        let top = rect.bottom + 6;
+        if (top + tipRect.height > window.innerHeight - pad) {
+            top = rect.top - tipRect.height - 6;
+        }
+        top = Math.max(pad, Math.min(window.innerHeight - tipRect.height - pad, top));
+
+        let left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+        left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+        floatTip.style.top = `${top}px`;
+        floatTip.style.left = `${left}px`;
+    }
+
+    function showFromHost(hostEl) {
+        if (!hostEl) return;
+        clearTimeout(hideTimer);
+        const tipSrc = hostEl.querySelector('.tarot-hover-tip');
+        if (!tipSrc) return;
+        activeHost = hostEl;
+        floatTip.innerHTML = tipSrc.innerHTML;
+
+        // 所持タロットの「使う」「売る」ボタンを元のカードのボタンへ中継
+        const useBtn = floatTip.querySelector('.tarot-use-btn');
+        const origUseBtn = tipSrc.querySelector('.tarot-use-btn');
+        if (useBtn && origUseBtn) {
+            useBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                hideTooltip();
+                origUseBtn.click();
+            });
+        }
+        const sellBtn = floatTip.querySelector('.tarot-sell-btn');
+        const origSellBtn = tipSrc.querySelector('.tarot-sell-btn');
+        if (sellBtn && origSellBtn) {
+            sellBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                hideTooltip();
+                origSellBtn.click();
+            });
+        }
+
+        positionTooltip(hostEl);
+    }
+
+    function hideTooltip() {
+        clearTimeout(hideTimer);
+        activeHost = null;
+        floatTip.style.display = 'none';
+    }
+
+    function scheduleHide() {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+            if (activeHost && activeHost.classList.contains('is-selected')) return;
+            hideTooltip();
+        }, 120);
+    }
+
+    // PCのホバー表示（スマホ・タブレットのタッチ時は誤爆防止のためスキップ）
+    document.addEventListener('mouseover', (e) => {
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
+        if (floatTip.contains(e.target)) {
+            clearTimeout(hideTimer);
+            return;
+        }
+        const host = e.target.closest(TARGET_SELECTOR);
+        if (host) {
+            showFromHost(host);
+        }
+    });
+
+    document.addEventListener('mouseout', (e) => {
+        if (floatTip.contains(e.target)) {
+            if (!e.relatedTarget || (!floatTip.contains(e.relatedTarget) && !e.relatedTarget.closest(TARGET_SELECTOR))) {
+                scheduleHide();
+            }
+            return;
+        }
+        const host = e.target.closest(TARGET_SELECTOR);
+        if (host && (!e.relatedTarget || (!host.contains(e.relatedTarget) && !floatTip.contains(e.relatedTarget)))) {
+            scheduleHide();
+        }
+    });
+
+    // タップ選択・解除連動（どのボタンを押した時も確実に閉じる）
+    document.addEventListener('click', (e) => {
+        if (floatTip.contains(e.target)) return;
+        if (e.target.closest('button')) {
+            document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+            hideTooltip();
+            return;
+        }
+        const host = e.target.closest(TARGET_SELECTOR);
+        if (host) {
+            setTimeout(() => {
+                if (host.classList.contains('is-selected') && !host.classList.contains('sold-out')) {
+                    showFromHost(host);
+                } else {
+                    hideTooltip();
+                }
+            }, 10);
+        } else {
+            document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+            hideTooltip();
+        }
+    }, true);
+
+    // 購入完了・非表示化・画面切替でカードが画面上から見えなくなったら自動で閉じる
+    setInterval(() => {
+        if (!activeHost) return;
+        if (!document.body.contains(activeHost) || activeHost.classList.contains('sold-out') || activeHost.offsetParent === null) {
+            activeHost.classList.remove('is-selected');
+            hideTooltip();
+        }
+    }, 150);
 })();
